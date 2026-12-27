@@ -2,7 +2,7 @@
 use super::bench::{self, Score};
 use super::judge::{Rule, Verdict, judge, percentile};
 use super::sample::{COLUMNS, CPU, Process, Sample};
-use rusqlite::{Connection, OptionalExtension, Result, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, Result, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -244,7 +244,8 @@ impl Store {
     pub fn summarize(&mut self) -> Result<()> {
         let today = self.today()?;
         let from = self.meta("summarized").unwrap_or(0);
-        let tx = self.0.transaction()?;
+        // 읽은 뒤에 쓰기 시작하면 그사이 다른 쪽이 썼을 때 기다리지 않고 실패한다.
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut days: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
         {
             let mut query = tx.prepare("SELECT cast(julianday(date(at,'unixepoch','localtime'))+0.5 AS INTEGER) AS day, * FROM samples WHERE day>=?1")?;
@@ -385,6 +386,25 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 창과 수집기가 동시에 요약하고 쓰는 경우
+    #[test]
+    fn two_writers_wait_for_each_other() {
+        let temp = Temp::new("writers");
+        Store::open(&temp.0).unwrap();
+        std::thread::scope(|s| {
+            for writer in 0..2 {
+                let folder = &temp.0;
+                s.spawn(move || {
+                    let mut store = Store::open(folder).unwrap();
+                    for n in 0..40 {
+                        store.add_sample(now() - n * 2 - writer, &sample(50.0, 100.0), &[]).unwrap();
+                        store.summarize().unwrap();
+                    }
+                });
+            }
+        });
+    }
 
     struct Temp(PathBuf);
     impl Temp {

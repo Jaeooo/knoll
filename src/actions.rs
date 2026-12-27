@@ -1,5 +1,5 @@
 //! 항목을 정리하는 동작. 화면은 번호만 보내고, 무엇을 할지는 목록을 읽을 때 여기서 정해 둔 것만 쓴다.
-use crate::collect::tool;
+use crate::collect::{CHANGE, tool_within};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fs, path::PathBuf};
@@ -64,9 +64,13 @@ impl Action {
             }
             Kind::Run { program, args } => {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                let result = tool(program, &args).unwrap_or_else(|| Err(format!("{program} 명령을 찾을 수 없습니다.")));
                 // Windows 명령의 오류는 UTF-8이 아니라 글자가 깨진다.
                 let windows = ["reg", "schtasks"].contains(program);
+                #[cfg(windows)]
+                let built_in = windows.then(|| crate::collect::run(crate::collect::system32(&format!("{program}.exe")), &args));
+                #[cfg(not(windows))]
+                let built_in = None;
+                let result = built_in.or_else(|| tool_within(CHANGE, program, &args)).unwrap_or_else(|| Err(format!("{program} 명령을 찾을 수 없습니다.")));
                 result.map(|_| ()).map_err(|e| if windows { "Windows가 변경을 거부했습니다. 관리자 권한이 필요한 항목일 수 있습니다.".into() } else { e })
             }
         }

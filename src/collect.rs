@@ -165,6 +165,14 @@ fn base_name(path: &Path) -> String {
 }
 
 pub fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String, String> {
+    run_within(READ, program, args)
+}
+
+const READ: Duration = Duration::from_secs(90);
+/// 제거처럼 PC를 바꾸는 명령은 도중에 끊으면 반쯤 지워진 채 남으므로 넉넉히 기다린다.
+pub const CHANGE: Duration = Duration::from_secs(1800);
+
+pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null());
     #[cfg(windows)]
@@ -172,7 +180,7 @@ pub fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    finish(command, Duration::from_secs(90)).and_then(|output| {
+    finish(command, limit).and_then(|output| {
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).into());
         }
@@ -207,14 +215,36 @@ fn joined<T: Default>(result: thread::Result<T>, what: &str, warnings: &mut Vec<
 /// 설치되지 않은 도구는 None이다.
 #[cfg(windows)]
 pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
+    tool_within(READ, name, args)
+}
+
+#[cfg(windows)]
+pub fn tool_within(limit: Duration, name: &str, args: &[&str]) -> Option<Result<String, String>> {
     let path = env::var_os("PATH")?;
     let file = env::split_paths(&path)
+        // 빈 칸이나 상대 경로는 지금 폴더를 뜻해 엉뚱한 파일이 실행될 수 있다.
+        .filter(|d| d.is_absolute())
         .flat_map(|d| ["exe", "cmd", "bat"].map(|x| d.join(format!("{name}.{x}"))))
         .find(|f| f.is_file())?;
-    Some(run(file, args))
+    Some(run_within(limit, file, args))
+}
+
+/// Windows에 든 프로그램의 전체 경로. 이름만 쓰면 Sift 옆에 놓인 같은 이름의 파일이 먼저 실행된다.
+#[cfg(windows)]
+pub fn system32(name: &str) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = [0; 260];
+    // SAFETY: 버퍼는 살아 있고 길이는 슬라이스가 함께 넘긴다.
+    let length = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buffer)) } as usize;
+    PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length.min(260)])).join(name)
 }
 
 /// Mac의 앱은 터미널의 PATH를 물려받지 않으므로 로그인 셸을 거친다.
+#[cfg(not(windows))]
+pub fn tool_within(_: Duration, name: &str, args: &[&str]) -> Option<Result<String, String>> {
+    tool(name, args)
+}
+
 #[cfg(not(windows))]
 pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
     let shell = env::var("SHELL").unwrap_or("/bin/sh".into());
@@ -226,9 +256,12 @@ pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
 
 #[cfg(windows)]
 pub fn powershell(script: &str) -> Result<Value, String> {
-    let root = env::var("SystemRoot").unwrap_or("C:\\Windows".into());
-    let shell = Path::new(&root).join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-    let output = run(shell, &["-NoProfile", "-NonInteractive", "-Command", script])?;
+    powershell_within(READ, script)
+}
+
+#[cfg(windows)]
+pub fn powershell_within(limit: Duration, script: &str) -> Result<Value, String> {
+    let output = run_within(limit, system32(r"WindowsPowerShell\v1.0\powershell.exe"), &["-NoProfile", "-NonInteractive", "-Command", script])?;
     serde_json::from_str(&output).map_err(|e| e.to_string())
 }
 

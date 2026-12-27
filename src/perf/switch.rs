@@ -1,6 +1,6 @@
 //! 수집을 켜고 끄는 일. 끄면 켤 때 만든 것을 모두 되돌리고 모아 둔 기록만 남긴다.
 use super::store::folder;
-use crate::collect::{powershell, run};
+use crate::collect::{CHANGE, powershell_within, run, system32};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -67,14 +67,14 @@ pub fn turn_on() -> Result<(), String> {
     let _ = fs::create_dir_all(copy.parent().unwrap_or(Path::new("")));
     fs::copy(own, &copy).map_err(|e| format!("수집기를 복사하지 못했습니다. ({e})"))?;
     let command = format!("\"{}\" --collect", copy.display());
-    run("reg", &["add", RUN, "/v", NAME, "/t", "REG_SZ", "/d", &command, "/f"]).map_err(|_| "로그인할 때 실행되도록 등록하지 못했습니다.")?;
+    run(system32("reg.exe"), &["add", RUN, "/v", NAME, "/t", "REG_SZ", "/d", &command, "/f"]).map_err(|_| "로그인할 때 실행되도록 등록하지 못했습니다.")?;
     // 작업 관리자에서 꺼 둔 적이 있으면 그 기록이 남아 실행을 막는다.
-    let _ = run("reg", &["delete", APPROVED, "/v", NAME, "/f"]);
+    let _ = run(system32("reg.exe"), &["delete", APPROVED, "/v", NAME, "/f"]);
     start(&copy)
 }
 
 fn start(copy: &Path) -> Result<(), String> {
-    std::process::Command::new(copy).arg("--collect").spawn().map_err(|e| format!("수집기를 실행하지 못했습니다. ({e})"))?;
+    std::process::Command::new(copy).arg("--collect").current_dir(copy.parent().unwrap_or(copy)).spawn().map_err(|e| format!("수집기를 실행하지 못했습니다. ({e})"))?;
     wait_until(is_on).then_some(()).ok_or("수집기가 시작되지 않았습니다.".into())
 }
 
@@ -82,9 +82,9 @@ pub fn turn_off() -> Result<(), String> {
     stop()?;
     // 이미 없으면 실패하므로 결과를 보지 않고 남았는지로 확인한다.
     for key in [RUN, APPROVED] {
-        let _ = run("reg", &["delete", key, "/v", NAME, "/f"]);
+        let _ = run(system32("reg.exe"), &["delete", key, "/v", NAME, "/f"]);
     }
-    if run("reg", &["query", RUN, "/v", NAME]).is_ok() {
+    if run(system32("reg.exe"), &["query", RUN, "/v", NAME]).is_ok() {
         return Err("자동 실행 등록을 지우지 못했습니다.".into());
     }
     let copy = collector()?;
@@ -166,7 +166,7 @@ pub fn admin(on: bool) -> Result<(), String> {
         "try {{ $p = Start-Process \"$PSHOME\\powershell.exe\" -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile -NonInteractive -EncodedCommand {}'; $p.ExitCode }} catch {{ -1 }}",
         STANDARD.encode(utf16)
     );
-    match powershell(&outer)?.as_i64() {
+    match powershell_within(CHANGE, &outer)?.as_i64() {
         Some(0) if admin_is_on() == on => Ok(()),
         Some(-1) => Err("관리자 승인을 받지 못해 아무것도 바꾸지 않았습니다.".into()),
         _ => Err("관리자 권한으로 설정하지 못했습니다.".into()),
@@ -176,6 +176,7 @@ pub fn admin(on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collect::powershell;
 
     #[test]
     fn signal_stops_and_disappears() {
