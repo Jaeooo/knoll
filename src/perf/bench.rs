@@ -127,7 +127,7 @@ fn disk(folder: &Path, megabytes: usize, stop: &(dyn Fn() -> bool + Sync)) -> Op
     };
     // 압축하는 드라이브에서도 실제로 쓰도록 무작위 값으로 채운다.
     let mut pages = vec![Page([0; 4096]); 256];
-    pages.iter_mut().flat_map(|p| p.0.chunks_exact_mut(8)).for_each(|c| c.copy_from_slice(&next().to_le_bytes()));
+    pages.iter_mut().flat_map(|p| p.0.as_chunks_mut::<8>().0).for_each(|c| *c = next().to_le_bytes());
     // SAFETY: Page는 4096바이트 배열 하나뿐이라 빈틈이 없다.
     let bytes = unsafe { std::slice::from_raw_parts_mut(pages.as_mut_ptr().cast::<u8>(), pages.len() * 4096) };
     // 도중에 꺼져도 남지 않게 닫힐 때 Windows가 지운다.

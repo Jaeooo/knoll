@@ -11,6 +11,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub struct Store(Connection);
 
+/// 항목, 판정, (날짜 번호, 값)
+type Judged = (&'static Metric, Verdict, Vec<(i64, f64)>);
+
 const KEEP_SAMPLES: i64 = 30 * 86_400;
 
 pub struct Metric {
@@ -320,7 +323,7 @@ impl Store {
         query.query_map(params![metric, today], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
     }
 
-    pub fn verdicts(&self) -> Result<Vec<(&'static Metric, Verdict, Vec<(i64, f64)>)>> {
+    pub fn verdicts(&self) -> Result<Vec<Judged>> {
         let today = self.today()?;
         METRICS.iter().map(|m| self.days_of(m.id, today).map(|days| (m, judge(m.rule, &days, today), days))).collect()
     }

@@ -229,6 +229,7 @@ mod tests {
 
     fn system_times() -> (u64, u64) {
         let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+        // SAFETY: 나가는 포인터는 모두 살아 있는 변수이다.
         unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.unwrap();
         let number = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
         (number(idle), number(kernel) + number(user))

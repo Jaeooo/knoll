@@ -85,8 +85,12 @@ fn repository(path: &str) -> String {
     root.map_or(path.into(), |p| p.display().to_string())
 }
 
+type Name = (String, String);
+/// 토큰의 합, 30분마다의 토큰, 마지막으로 쓴 때
+type Sum = (Tokens, BTreeMap<u64, u64>, u64);
+
 fn group(calls: &[Call], source: &str, key: impl Fn(&Call) -> (String, String)) -> Vec<Item> {
-    let mut sums: HashMap<(String, String), (Tokens, BTreeMap<u64, u64>, u64)> = HashMap::new();
+    let mut sums: HashMap<Name, Sum> = HashMap::new();
     for call in calls {
         let (tokens, when, last) = sums.entry(key(call)).or_default();
         tokens.add(call.tokens);
@@ -95,7 +99,7 @@ fn group(calls: &[Call], source: &str, key: impl Fn(&Call) -> (String, String)) 
     }
     let mut items: Vec<_> = sums.into_iter().filter(|(_, (tokens, ..))| tokens.total() > 0).collect();
     items.sort_by_key(|(_, (tokens, ..))| std::cmp::Reverse(tokens.total()));
-    let item = |((name, path), (tokens, when, last)): ((String, String), (Tokens, BTreeMap<u64, u64>, u64))| Item {
+    let item = |((name, path), (tokens, when, last)): (Name, Sum)| Item {
         name,
         path,
         source: source.into(),
@@ -126,7 +130,7 @@ fn read_all(root: &Path, since: u64, read: fn(&Path, u64, &mut Calls)) -> Vec<Ca
     let mut all = Calls::new();
     thread::scope(|s| {
         let workers: Vec<_> = (0..6).map(|_| s.spawn(work)).collect();
-        for (id, call) in workers.into_iter().flat_map(|w| w.join().unwrap()) {
+        for (id, call) in workers.into_iter().flat_map(|w| w.join().unwrap_or_default()) {
             keep(&mut all, id, call);
         }
     });

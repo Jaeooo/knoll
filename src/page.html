@@ -741,6 +741,15 @@ function perf(data) {
 }
 setInterval(() => { if (tab === 'perf' && !document.hidden && !perfData?.measuring) loadPerf(); }, 60000);
 
+// Rust에서 하던 일이 비정상으로 끝나면 불린다. 다시 할 수 있는 상태로 돌려놓는다.
+function crashed() {
+  const text = '처리하는 중에 오류가 났습니다. 다시 읽어 주세요. 자세한 내용은 %LOCALAPPDATA%\\Sift\\sift.log에 있습니다.';
+  $('refresh').disabled = false; $('when').textContent = '오류가 났습니다';
+  if (usageState === 'reading') usageState = '';
+  if (perfData?.measuring) { perfData.measuring = false; perfError = text; }
+  if (running) return done(text);
+  if (all.length) draw(); else $('list').replaceChildren(el('p', 'empty', text));
+}
 function hide() {
   const from = document.querySelector('.row[aria-current=true], .tile[aria-current=true]');
   show(null);

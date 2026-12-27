@@ -4,6 +4,9 @@ mod actions;
 mod collect;
 #[cfg(windows)]
 mod icons;
+#[cfg(windows)]
+mod job;
+mod log;
 mod parse;
 #[cfg(windows)]
 mod perf;
@@ -21,6 +24,14 @@ use tao::{
 use wry::{WebContext, WebViewBuilder, http::Response};
 
 fn main() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+        // 실행 중에 이름만으로 부르는 DLL도 System32에서만 찾는다.
+        // SAFETY: 다른 스레드가 생기기 전에 이 프로세스의 검색 순서만 바꾼다.
+        let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    }
+    log::start();
     #[cfg(windows)]
     if env::args().nth(1).as_deref() == Some("--collect") {
         let seconds = env::args().nth(2).and_then(|s| s.parse().ok()).filter(|s| *s > 0).unwrap_or(60);
@@ -40,6 +51,15 @@ fn main() {
     } else if let Err(e) = open_window(roots) {
         show_error(&format!("창을 열지 못했습니다. Windows에서는 Microsoft Edge WebView2 런타임이 필요합니다.\n\n{e}"));
     }
+}
+
+/// 오래 걸리는 일을 따로 돌린다. 도중에 멈춰도 화면이 끝없이 기다리지 않게 알린다.
+fn guarded<S: Fn(String) + Send + Sync + 'static>(send: S, work: impl FnOnce(&S) + Send + 'static) {
+    thread::spawn(move || {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&send))).is_err() {
+            send("crashed()".into());
+        }
+    });
 }
 
 fn json(value: &impl serde::Serialize) -> String {
@@ -76,16 +96,19 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
             };
             Response::builder().header("Content-Type", kind).body(body.into()).expect("고정된 헤더라 실패하지 않는다")
         })
+        // 화면은 실행 파일에 든 것만 띄운다. Windows에서는 app:이 http://app.localhost로 바뀐다.
+        .with_navigation_handler(|url| url.starts_with("app://localhost/") || url.starts_with("http://app.localhost/"))
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_url("app://localhost/")
         .with_ipc_handler(move |request| {
             let (proxy, roots, actions) = (proxy.clone(), roots.clone(), actions.clone());
-            let send = move |script| {
+            let send = move |script: String| {
                 let _ = proxy.send_event(script);
             };
             if request.body() == "scan" {
-                thread::spawn(move || {
+                guarded(send, move |send| {
                     let inventory = collect::collect(&roots);
-                    *actions.lock().unwrap() = inventory.actions();
+                    *actions.lock().unwrap_or_else(|e| e.into_inner()) = inventory.actions();
                     send(format!("render({})", json(&inventory)));
                     thread::scope(|s| {
                         s.spawn(|| send(format!("fill({{}}, {})", json(&collect::plugin_extras(&inventory)))));
@@ -96,7 +119,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                 #[cfg(windows)]
                 {
                     let command = command.to_string();
-                    thread::spawn(move || {
+                    guarded(send, move |send| {
                         // 이름이 없으면 기록을 읽어 달라는 뜻이다.
                         if let Some(name) = command.strip_prefix(':') {
                             send(format!("perfDone({})", json(&perf::command(name).err())));
@@ -105,11 +128,11 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     });
                 }
             } else if request.body() == "usage" {
-                thread::spawn(move || send(format!("used({})", json(&usage::usage()))));
+                guarded(send, |send| send(format!("used({})", json(&usage::usage()))));
             } else if let Some(id) = request.body().strip_prefix("act:").and_then(|id| id.parse::<u64>().ok()) {
-                thread::spawn(move || {
+                guarded(send, move |send| {
                     // 꺼내면서 지워 같은 동작이 두 번 실행되지 않게 한다.
-                    let action: Option<actions::Action> = actions.lock().unwrap().remove(&id);
+                    let action: Option<actions::Action> = actions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                     let result = action.map_or(Err("목록이 바뀌었습니다. 다시 읽어 주세요.".into()), |a| {
                         let _paused = collect::pause_sizes();
                         a.execute()

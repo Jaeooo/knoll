@@ -68,7 +68,11 @@ sift.exe D:\work E:\projects
 
 ## 개인 정보
 
-목록을 외부로 보내거나 파일로 저장하지 않는다. 성능 수집을 켰을 때만 `%LOCALAPPDATA%\Sift\perf.db`에 기록하며, 프로그램은 이름만 적고 창 제목, 명령의 인수, 파일 이름은 적지 않는다. 대화 기록에서는 모델, 폴더, 시각, 토큰 수만 쓰고 대화 내용은 쓰지 않는다. MCP 서버와 환경변수는 이름만 읽고(PATH 제외), 자동 실행과 포트는 명령의 인수를 빼고 실행 파일과 스크립트의 경로만 보이며, Git 원격 주소에 든 인증 정보는 버린다. `%LOCALAPPDATA%\Sift`에는 화면을 그리는 WebView2의 작업 파일이 생긴다.
+목록을 외부로 보내거나 파일로 저장하지 않는다. 성능 수집을 켰을 때만 `%LOCALAPPDATA%\Sift\perf.db`에 기록하며, 프로그램은 이름만 적고 창 제목, 명령의 인수, 파일 이름은 적지 않는다. 대화 기록에서는 모델, 폴더, 시각, 토큰 수만 쓰고 대화 내용은 쓰지 않는다. MCP 서버와 환경변수는 이름만 읽고(PATH 제외), 자동 실행과 포트는 명령의 인수를 빼고 실행 파일과 스크립트의 경로만 보이며, Git 원격 주소에 든 인증 정보는 버린다. `%LOCALAPPDATA%\Sift`에는 화면을 그리는 WebView2의 작업 파일이 생기고, 비정상 오류가 나면 `sift.log`에 적는다.
+
+## 라이선스
+
+[MIT](LICENSE). 글꼴 Pretendard는 [SIL Open Font License](assets/PretendardVariable-LICENSE.txt)를 따른다. 취약점을 알리는 방법과 권한을 쓰는 범위는 [SECURITY.md](SECURITY.md)에 있다.
 
 ## 개발
 

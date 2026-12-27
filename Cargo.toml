@@ -3,7 +3,12 @@ name = "sift"
 version = "0.2.0"
 edition = "2024"
 description = "내 PC의 앱, CLI 패키지, AI 스킬, 프로젝트를 한 화면에서 조회하는 도구"
+license = "MIT"
 publish = false
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
 
 [dependencies]
 memchr = "2"
@@ -34,6 +39,8 @@ windows = { version = "0.62", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
     "Win32_System_Performance",
     "Win32_System_Power",
     "Win32_System_SystemInformation",

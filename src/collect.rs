@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, UNIX_EPOCH};
@@ -87,12 +87,12 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
         let packages = s.spawn(|| packages(&home));
         let runtimes = s.spawn(|| runtimes(&home));
         let projects = projects(std::iter::once(&home).chain(extra_roots));
-        (apps.join().unwrap(), packages.join().unwrap(), runtimes.join().unwrap(), projects)
+        (joined(apps.join(), "앱", &mut warnings), joined(packages.join(), "CLI 패키지", &mut warnings), joined(runtimes.join(), "런타임", &mut warnings), projects)
     });
     warnings.extend(apps.warnings);
     warnings.extend(packages.warnings);
     #[cfg(windows)]
-    let system = system.join().unwrap().unwrap_or_else(|e| {
+    let system = system.join().unwrap_or_else(|_| Err("읽는 중에 오류가 났습니다. 자세한 내용은 sift.log에 있습니다.".into())).unwrap_or_else(|e| {
         warnings.push(format!("자동 실행, 포트, 환경변수: {e}"));
         Default::default()
     });
@@ -172,17 +172,36 @@ pub fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let (send, receive) = mpsc::channel();
-    // shortcut: 시간 초과 때 하위 프로세스는 남는다. 멈추는 도구가 실제로 나오면 종료 처리를 넣는다.
-    thread::spawn(move || send.send(command.output()));
-    let output = receive.recv_timeout(Duration::from_secs(90)).map_err(|_| "응답 시간 초과")?.map_err(|e| e.to_string())?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into())
-    } else {
+    finish(command, Duration::from_secs(90)).and_then(|output| {
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into());
+        }
         let error = String::from_utf8_lossy(&output.stderr);
         let error = if error.trim().is_empty() { String::from_utf8_lossy(&output.stdout) } else { error };
         Err(error.lines().find(|l| !l.trim().is_empty()).unwrap_or("명령 실패").into())
-    }
+    })
+}
+
+/// 끝날 때까지 기다린다. 시간을 넘기면 그 명령이 띄운 프로세스까지 끝낸다.
+fn finish(mut command: Command, limit: Duration) -> Result<Output, String> {
+    let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let job = crate::job::Job::holding(&child);
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || send.send(child.wait_with_output()));
+    receive.recv_timeout(limit).map_err(|_| {
+        #[cfg(windows)]
+        job.iter().for_each(crate::job::Job::kill);
+        "응답 시간 초과"
+    })?.map_err(|e| e.to_string())
+}
+
+/// 한 분류를 읽다가 멈춰도 나머지는 보이도록 빈 값과 경고로 바꾼다.
+fn joined<T: Default>(result: thread::Result<T>, what: &str, warnings: &mut Vec<String>) -> T {
+    result.unwrap_or_else(|_| {
+        warnings.push(format!("{what}: 읽는 중에 오류가 났습니다. 자세한 내용은 sift.log에 있습니다."));
+        T::default()
+    })
 }
 
 /// 설치되지 않은 도구는 None이다.
@@ -320,13 +339,13 @@ fn packages(home: &Path) -> Found {
         let cargo = s.spawn(|| tool("cargo", &["install", "--list"]));
         let brew = s.spawn(|| tool("brew", &["list", "--formula", "--versions"]));
         let choco = s.spawn(|| tool("choco", &["list", "--limit-output"]));
-        add("npm", npm.join().unwrap(), &|root| npm_packages(Path::new(root.trim())));
-        add("pnpm", pnpm.join().unwrap(), &pnpm_packages);
-        add("uv", uv.join().unwrap(), &simple("uv", Some(("uv", &["tool", "uninstall"]))));
-        add("pipx", pipx.join().unwrap(), &simple("pipx", Some(("pipx", &["uninstall"]))));
-        add("cargo", cargo.join().unwrap(), &simple("cargo", Some(("cargo", &["uninstall"]))));
-        add("brew", brew.join().unwrap(), &simple("Homebrew", Some(("brew", &["uninstall"]))));
-        add("choco", choco.join().unwrap(), &simple("Chocolatey", None));
+        add("npm", npm.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &|root| npm_packages(Path::new(root.trim())));
+        add("pnpm", pnpm.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &pnpm_packages);
+        add("uv", uv.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("uv", Some(("uv", &["tool", "uninstall"]))));
+        add("pipx", pipx.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("pipx", Some(("pipx", &["uninstall"]))));
+        add("cargo", cargo.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("cargo", Some(("cargo", &["uninstall"]))));
+        add("brew", brew.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("Homebrew", Some(("brew", &["uninstall"]))));
+        add("choco", choco.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("Chocolatey", None));
     });
     if let Some(bun) = json(home.join(".bun/install/global/package.json"))["dependencies"].as_object() {
         items.extend(bun.iter().map(|(name, version)| Item {
@@ -494,7 +513,7 @@ pub fn sizes(inventory: &Inventory, mut ready: impl FnMut(HashMap<String, u64>))
         };
         ready(thread::scope(|s| {
             let workers: Vec<_> = (0..8).map(|_| s.spawn(measure)).collect();
-            workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+            workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
         }));
         if STOP.load(Ordering::Relaxed) {
             return;
@@ -857,6 +876,26 @@ fn intro(readme: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn slow_commands_are_ended_with_their_children() {
+        let file = env::temp_dir().join(format!("sift-late-{}.txt", std::process::id()));
+        let mut command = Command::new("cmd");
+        // 바깥 cmd를 끝내도 안쪽 cmd가 살아 있으면 파일이 생긴다.
+        command.args(["/C", "cmd /C ping -n 4 127.0.0.1 >nul & cmd /C echo x>"]).arg(&file);
+        let start = std::time::Instant::now();
+        assert!(finish(command, Duration::from_millis(500)).is_err() && start.elapsed() < Duration::from_secs(2));
+        thread::sleep(Duration::from_secs(4));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn one_broken_section_becomes_a_warning() {
+        let mut warnings = vec![];
+        let broken = thread::spawn(|| -> Vec<u8> { std::panic::resume_unwind(Box::new(())) }).join();
+        assert!(joined(broken, "앱", &mut warnings).is_empty() && warnings.len() == 1);
+    }
 
     #[test]
     fn finds_projects_and_skips_dependencies() {

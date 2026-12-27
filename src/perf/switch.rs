@@ -182,6 +182,7 @@ mod tests {
         let name = format!("Local\\SiftTest{}", std::process::id());
         let signal = Signal::create(&name).unwrap();
         assert!(Signal::exists(&name) && Signal::create(&name).is_none() && !signal.wait(Duration::ZERO));
+        // SAFETY: 방금 연 핸들이다.
         unsafe { SetEvent(Signal::open(&name).unwrap().0) }.unwrap();
         assert!(signal.wait(Duration::ZERO));
         drop(signal);

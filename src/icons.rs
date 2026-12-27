@@ -51,7 +51,7 @@ impl Icons {
             let (width, height, mut rgba) = color?;
             // 오래된 아이콘은 투명도 대신 흑백 마스크를 쓴다. 마스크의 검은 곳이 보이는 곳이다.
             if rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
-                for (p, m) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(mask?.2.chunks_exact(4)) {
+                for (p, m) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(mask?.2.as_chunks::<4>().0) {
                     p[3] = 255 - m[0];
                 }
             }
