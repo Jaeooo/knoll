@@ -45,17 +45,17 @@ pub struct Usage {
 }
 
 #[derive(Serialize)]
-struct Section {
-    id: &'static str,
-    label: &'static str,
-    items: Vec<Item>,
+pub struct Section {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub items: Vec<Item>,
 }
 
 #[derive(Serialize)]
 pub struct Inventory {
-    host: String,
-    sections: Vec<Section>,
-    warnings: Vec<String>,
+    pub host: String,
+    pub sections: Vec<Section>,
+    pub warnings: Vec<String>,
 }
 
 impl Inventory {
@@ -267,7 +267,7 @@ pub fn powershell_within(limit: Duration, script: &str) -> Result<Value, String>
 
 #[cfg(windows)]
 fn apps() -> Result<Found, String> {
-    let found = powershell(include_str!("windows_apps.ps1"))?;
+    let found = crate::native::apps();
     let icons = crate::icons::Icons::new();
     let mut seen = HashSet::new();
     let mut items = vec![];
@@ -761,31 +761,70 @@ const MAX_DEPTH: usize = 5;
 
 /// 프로젝트와, 그 안팎에서 찾은 다시 만들 수 있는 폴더(가상 환경, node_modules, target)
 fn projects<'a>(roots: impl Iterator<Item = &'a PathBuf>) -> (Vec<Item>, Vec<Item>) {
-    let (mut found, mut folders) = (vec![], vec![]);
-    for root in roots {
-        walk(&std::path::absolute(root).unwrap_or(root.clone()), 0, None, &mut found, &mut folders);
-    }
+    // 남은 폴더와 지금 읽는 폴더 수. 폴더마다 크기가 크게 달라 일꾼들이 하나씩 꺼내 간다.
+    let start: Vec<Folder> = roots.map(|r| Folder { path: std::path::absolute(r).unwrap_or(r.clone()), depth: 0, inside: None }).collect();
+    let (left, found) = (Mutex::new((start, 0usize)), Mutex::new((vec![], vec![])));
+    thread::scope(|s| {
+        for _ in 0..thread::available_parallelism().map_or(4, |n| n.get().min(8)) {
+            s.spawn(|| {
+                let (mut projects, mut folders) = (vec![], vec![]);
+                loop {
+                    let next = {
+                        let mut left = left.lock().unwrap_or_else(|e| e.into_inner());
+                        let next = left.0.pop();
+                        left.1 += usize::from(next.is_some());
+                        if next.is_none() && left.1 == 0 {
+                            break;
+                        }
+                        next
+                    };
+                    let Some(folder) = next else {
+                        thread::sleep(Duration::from_micros(200));
+                        continue;
+                    };
+                    let inner = walk(&folder, &mut projects, &mut folders);
+                    let mut left = left.lock().unwrap_or_else(|e| e.into_inner());
+                    left.0.extend(inner);
+                    left.1 -= 1;
+                }
+                let mut found = found.lock().unwrap_or_else(|e| e.into_inner());
+                found.0.append(&mut projects);
+                found.1.append(&mut folders);
+            });
+        }
+    });
+    let (mut found, mut folders) = found.into_inner().unwrap_or_else(|e| e.into_inner());
     for items in [&mut found, &mut folders] {
-        let mut seen = HashSet::new();
-        items.retain(|p| seen.insert(p.path.clone()));
+        items.sort_by(|a, b| a.path.cmp(&b.path));
+        items.dedup_by(|a, b| a.path == b.path);
     }
     (found, folders)
 }
 
-fn walk(dir: &Path, depth: usize, inside: Option<&Path>, found: &mut Vec<Item>, folders: &mut Vec<Item>) {
+struct Folder {
+    path: PathBuf,
+    depth: usize,
+    /// 이 폴더가 든 프로젝트
+    inside: Option<PathBuf>,
+}
+
+/// 폴더 하나를 읽고, 더 읽을 하위 폴더를 돌려준다.
+fn walk(folder: &Folder, found: &mut Vec<Item>, folders: &mut Vec<Item>) -> Vec<Folder> {
+    let Folder { path: dir, depth, inside } = folder;
     let entries: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().collect();
     let files: HashSet<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into()).collect();
     // 서브모듈은 상위 프로젝트의 일부이므로 따로 세지 않는다.
     let git = files.contains(".git") && !text(dir.join(".git")).replace('\\', "/").contains("/modules/");
     let manifest = MANIFESTS.iter().any(|(f, _)| files.contains(*f));
-    let project = depth > 0 && (git || (manifest && inside.is_none()));
+    let project = *depth > 0 && (git || (manifest && inside.is_none()));
     if project {
         found.push(describe(dir, &files));
     }
-    let inside = if project { Some(dir) } else { inside };
-    if depth >= MAX_DEPTH {
-        return;
+    let inside = if project { Some(dir) } else { inside.as_ref() };
+    if *depth >= MAX_DEPTH {
+        return vec![];
     }
+    let mut inner = vec![];
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         // file_type은 정션을 따라가지 않으므로 순환하지 않는다.
@@ -795,9 +834,10 @@ fn walk(dir: &Path, depth: usize, inside: Option<&Path>, found: &mut Vec<Item>, 
         if let Some(folder) = rebuildable(&entry.path(), &name, &files, inside.unwrap_or(dir)) {
             folders.push(folder);
         } else if !name.starts_with('.') && !SKIP.contains(&name.as_str()) {
-            walk(&entry.path(), depth + 1, inside, found, folders);
+            inner.push(Folder { path: entry.path(), depth: depth + 1, inside: inside.cloned() });
         }
     }
+    inner
 }
 
 /// 지워도 프로젝트에서 다시 만들 수 있는 폴더인지 본다.

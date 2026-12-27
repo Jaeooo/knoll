@@ -321,6 +321,11 @@ function render(data) {
   needUsage();
   draw();
 }
+// 창을 열 때 마지막 목록을 먼저 보인다. 지우는 단추는 새로 읽은 뒤에 나온다.
+function earlier(saved) {
+  render(saved.list); fill(saved.sizes, saved.plugins);
+  $('refresh').disabled = true; $('when').textContent = '지난 목록, 새로 읽는 중';
+}
 // 폴더 용량과 플러그인 정보는 오래 걸려 목록을 보인 뒤에 나눠서 온다.
 function fill(sizes, plugins) {
   for (const i of all) {

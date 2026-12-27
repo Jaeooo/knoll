@@ -7,13 +7,17 @@ mod icons;
 #[cfg(windows)]
 mod job;
 mod log;
+#[cfg(windows)]
+mod native;
 mod parse;
+mod saved;
 #[cfg(windows)]
 mod perf;
 #[cfg(windows)]
 mod system;
 mod usage;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{collections::HashMap, env, path::PathBuf, sync::{Arc, Mutex}, thread};
 use tao::{
     dpi::LogicalSize,
@@ -22,6 +26,8 @@ use tao::{
     window::{Theme, WindowBuilder},
 };
 use wry::{WebContext, WebViewBuilder, http::Response};
+
+static OPENED: AtomicBool = AtomicBool::new(false);
 
 fn main() {
     #[cfg(windows)]
@@ -107,13 +113,32 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
             };
             if request.body() == "scan" {
                 guarded(send, move |send| {
+                    let folder = log::folder();
+                    // 창을 열고 처음 읽을 때만 보여 준다. 다시 읽을 때는 화면에 이미 목록이 있다.
+                    if !OPENED.swap(true, Ordering::Relaxed)
+                        && let Some(saved) = folder.as_deref().and_then(saved::load)
+                    {
+                        send(format!("earlier({})", json(&saved)));
+                    }
                     let inventory = collect::collect(&roots);
                     *actions.lock().unwrap_or_else(|e| e.into_inner()) = inventory.actions();
                     send(format!("render({})", json(&inventory)));
-                    thread::scope(|s| {
-                        s.spawn(|| send(format!("fill({{}}, {})", json(&collect::plugin_extras(&inventory)))));
-                        collect::sizes(&inventory, |sizes| send(format!("fill({}, {{}})", json(&sizes))));
+                    let mut all = HashMap::new();
+                    let plugins = thread::scope(|s| {
+                        let plugins = s.spawn(|| {
+                            let plugins = collect::plugin_extras(&inventory);
+                            send(format!("fill({{}}, {})", json(&plugins)));
+                            plugins
+                        });
+                        collect::sizes(&inventory, |sizes| {
+                            send(format!("fill({}, {{}})", json(&sizes)));
+                            all.extend(sizes);
+                        });
+                        plugins.join().unwrap_or_default()
                     });
+                    if let Some(folder) = folder {
+                        saved::save(&folder, &inventory, &all, &plugins);
+                    }
                 });
             } else if let Some(command) = request.body().strip_prefix("perf").filter(|_| cfg!(windows)) {
                 #[cfg(windows)]

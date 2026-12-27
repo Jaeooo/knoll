@@ -156,6 +156,42 @@ struct Entry {
 }
 const _: () = assert!(size_of::<Entry>() == 256 && std::mem::offset_of!(Entry, read) == 232);
 
+/// 실행 중인 프로세스의 (번호, 이름, 시작 시각)
+pub fn each_process(mut visit: impl FnMut(usize, &str, i64)) {
+    entries(|entry, name| visit(entry.id, name, entry.created));
+}
+
+fn entries(mut visit: impl FnMut(&Entry, &str)) {
+    let mut buffer = vec![0u64; 1 << 17];
+    // SAFETY: 버퍼는 8바이트로 정렬돼 있고 크기를 함께 넘긴다. 각 칸의 위치는 Windows가 준 next만 따른다.
+    unsafe {
+        let mut size = 0;
+        loop {
+            let status = NtQuerySystemInformation(SystemProcessInformation, buffer.as_mut_ptr().cast(), (buffer.len() * 8) as u32, &mut size);
+            if status == STATUS_INFO_LENGTH_MISMATCH && buffer.len() < 1 << 23 {
+                buffer.resize(buffer.len() * 2, 0);
+            } else if status.is_err() {
+                return;
+            } else {
+                break;
+            }
+        }
+        let mut at = buffer.as_ptr().cast::<u8>();
+        loop {
+            let entry = &*at.cast::<Entry>();
+            // 0번은 쉬는 시간을 세는 자리이다.
+            if entry.id != 0 {
+                let name = if entry.name.is_null() { &[][..] } else { std::slice::from_raw_parts(entry.name, entry.name_bytes as usize / 2) };
+                visit(entry, &String::from_utf16_lossy(name));
+            }
+            if entry.next == 0 {
+                break;
+            }
+            at = at.add(entry.next as usize);
+        }
+    }
+}
+
 impl Processes {
     pub fn new() -> Self {
         let mut first = Self { before: Totals::new(), at: SystemTime::now() };
@@ -169,42 +205,17 @@ impl Processes {
         self.at = SystemTime::now();
         let cores = std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64);
         let (mut now, mut found) = (Totals::new(), HashMap::<String, Process>::new());
-        let mut buffer = vec![0u64; 1 << 17];
-        // SAFETY: 버퍼는 8바이트로 정렬돼 있고 크기를 함께 넘긴다. 각 칸의 위치는 Windows가 준 next만 따른다.
-        unsafe {
-            let mut size = 0;
-            loop {
-                let status = NtQuerySystemInformation(SystemProcessInformation, buffer.as_mut_ptr().cast(), (buffer.len() * 8) as u32, &mut size);
-                if status == STATUS_INFO_LENGTH_MISMATCH && buffer.len() < 1 << 23 {
-                    buffer.resize(buffer.len() * 2, 0);
-                } else if status.is_err() {
-                    return found;
-                } else {
-                    break;
-                }
-            }
-            let mut at = buffer.as_ptr().cast::<u8>();
-            loop {
-                let entry = &*at.cast::<Entry>();
-                // 0번은 쉬는 시간을 세는 자리이다.
-                if entry.id != 0 {
-                    let totals = (entry.user + entry.kernel, entry.read + entry.written);
-                    let id = (entry.id, entry.created);
-                    // 구간 안에 새로 생긴 프로세스는 처음부터 센다.
-                    let (cpu, io) = self.before.get(&id).copied().unwrap_or_default();
-                    now.insert(id, totals);
-                    let name = if entry.name.is_null() { &[][..] } else { std::slice::from_raw_parts(entry.name, entry.name_bytes as usize / 2) };
-                    let process = found.entry(String::from_utf16_lossy(name)).or_default();
-                    process.cpu += (totals.0 - cpu).max(0) as f64 / 1e7 / elapsed / cores * 100.0;
-                    process.io_kb += (totals.1 - io).max(0) as f64 / 1024.0 / elapsed;
-                    process.memory_mb += entry.private_working_set as f64 / 1_048_576.0;
-                }
-                if entry.next == 0 {
-                    break;
-                }
-                at = at.add(entry.next as usize);
-            }
-        }
+        entries(|entry, name| {
+            let totals = (entry.user + entry.kernel, entry.read + entry.written);
+            let id = (entry.id, entry.created);
+            // 구간 안에 새로 생긴 프로세스는 처음부터 센다.
+            let (cpu, io) = self.before.get(&id).copied().unwrap_or_default();
+            now.insert(id, totals);
+            let process = found.entry(name.into()).or_default();
+            process.cpu += (totals.0 - cpu).max(0) as f64 / 1e7 / elapsed / cores * 100.0;
+            process.io_kb += (totals.1 - io).max(0) as f64 / 1024.0 / elapsed;
+            process.memory_mb += entry.private_working_set as f64 / 1_048_576.0;
+        });
         self.before = now;
         found
     }

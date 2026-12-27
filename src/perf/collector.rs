@@ -125,14 +125,10 @@ fn history(folder: &Path) {
             let _ = store.snapshot(kind, &versions(&found[kind]));
         }
         let _ = store.snapshot("driver", &versions(&found["drivers"]));
-        if let Ok(apps) = powershell(include_str!("../windows_apps.ps1")) {
-            let _ = store.snapshot("app", &versions(&apps["desktop"]));
-        }
-        if let Ok(system) = powershell(include_str!("../windows_system.ps1")) {
-            let state = |v: &Value| if v["state"].as_u64().unwrap_or(2) % 2 == 1 { "꺼짐" } else { "켜짐" };
-            let startup = list(&system["startup"]).iter().map(|v| (string(&v["name"]), state(v).into())).collect();
-            let _ = store.snapshot("startup", &startup);
-        }
+        let _ = store.snapshot("app", &versions(&crate::native::apps()["desktop"]));
+        let state = |v: &Value| if v["state"].as_u64().unwrap_or(2) % 2 == 1 { "꺼짐" } else { "켜짐" };
+        let startup = crate::native::system()["startup"].as_array().into_iter().flatten().map(|v| (string(&v["name"]), state(v).into())).collect();
+        let _ = store.snapshot("startup", &startup);
         for cache in caches(&env::home_dir().unwrap_or_default()) {
             if let Some(size) = folder_size(&PathBuf::from(&cache.path), &Default::default()) {
                 let _ = store.folder_size(&cache.name, size);

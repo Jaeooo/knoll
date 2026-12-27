@@ -2,7 +2,7 @@
 mod bench;
 mod collector;
 mod judge;
-mod sample;
+pub mod sample;
 mod store;
 mod switch;
 

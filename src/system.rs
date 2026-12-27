@@ -1,6 +1,6 @@
 //! 자동 실행, 열린 포트, 환경변수. Windows에서만 읽는다.
 use crate::actions::{Action, Kind};
-use crate::collect::{Item, powershell, string};
+use crate::collect::{Item, string};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::Path;
@@ -15,7 +15,7 @@ pub struct System {
 const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 
 pub fn system() -> Result<System, String> {
-    let found = powershell(include_str!("windows_system.ps1"))?;
+    let found = crate::native::system();
     let list = |key: &str| found[key].as_array().cloned().unwrap_or_default();
     let icons = crate::icons::Icons::new();
     let item = |value: &Value, source: &str| {
@@ -129,12 +129,12 @@ fn triggers(value: &Value) -> String {
         .flatten()
         .filter_map(Value::as_str)
         .map(|t| match t {
-            "MSFT_TaskLogonTrigger" => "로그인할 때",
-            "MSFT_TaskBootTrigger" => "부팅할 때",
-            "MSFT_TaskSessionStateChangeTrigger" => "잠금이 바뀔 때",
-            "MSFT_TaskDailyTrigger" => "매일",
-            "MSFT_TaskWeeklyTrigger" => "매주",
-            "MSFT_TaskTimeTrigger" => "정한 시각",
+            "logon" => "로그인할 때",
+            "boot" => "부팅할 때",
+            "session" => "잠금이 바뀔 때",
+            "daily" => "매일",
+            "weekly" => "매주",
+            "time" => "정한 시각",
             _ => "그 밖의 조건",
         })
         .collect();

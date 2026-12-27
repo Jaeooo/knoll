@@ -1,13 +1,18 @@
 //! 예기치 않은 오류를 %LOCALAPPDATA%\Sift\sift.log에 남긴다. 외부로 보내지 않는다.
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs, panic};
 
 const LIMIT: u64 = 256 * 1024;
 
+/// Sift가 이 PC에 남기는 파일의 자리
+pub fn folder() -> Option<PathBuf> {
+    env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Sift"))
+}
+
 pub fn start() {
-    let Some(folder) = env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Sift")) else { return };
+    let Some(folder) = folder() else { return };
     panic::set_hook(Box::new(move |info| write(&folder, &info.to_string())));
 }
 
