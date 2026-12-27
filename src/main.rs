@@ -1,0 +1,161 @@
+#![windows_subsystem = "windows"]
+
+mod actions;
+mod collect;
+#[cfg(windows)]
+mod icons;
+mod parse;
+#[cfg(windows)]
+mod perf;
+#[cfg(windows)]
+mod system;
+mod usage;
+
+use std::{collections::HashMap, env, path::PathBuf, sync::{Arc, Mutex}, thread};
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::{Theme, WindowBuilder},
+};
+use wry::{WebContext, WebViewBuilder, http::Response};
+
+fn main() {
+    #[cfg(windows)]
+    if env::args().nth(1).as_deref() == Some("--collect") {
+        let seconds = env::args().nth(2).and_then(|s| s.parse().ok()).filter(|s| *s > 0).unwrap_or(60);
+        return perf::collect(std::time::Duration::from_secs(seconds));
+    }
+    let (flags, roots): (Vec<_>, Vec<_>) = env::args().skip(1).partition(|a| a == "--json");
+    let roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
+    if !flags.is_empty() {
+        let inventory = collect::collect(&roots);
+        let mut sizes = HashMap::new();
+        collect::sizes(&inventory, |batch| sizes.extend(batch));
+        #[cfg(windows)]
+        let perf = perf::view();
+        #[cfg(not(windows))]
+        let perf = ();
+        println!("{}", json(&(&inventory, serde_json::json!({ "sizes": sizes, "plugins": collect::plugin_extras(&inventory), "usage": usage::usage(), "perf": perf }))));
+    } else if let Err(e) = open_window(roots) {
+        show_error(&format!("창을 열지 못했습니다. Windows에서는 Microsoft Edge WebView2 런타임이 필요합니다.\n\n{e}"));
+    }
+}
+
+fn json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).expect("목록은 항상 JSON으로 바꿀 수 있다")
+}
+
+fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(windows)]
+    thread::spawn(perf::update);
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    let builder = WindowBuilder::new()
+        .with_title("Sift")
+        .with_inner_size(LogicalSize::new(1200.0, 820.0))
+        .with_min_inner_size(LogicalSize::new(480.0, 400.0));
+    #[cfg(windows)]
+    let builder = {
+        use tao::{platform::windows::IconExtWindows, window::Icon};
+        builder.with_window_icon(Icon::from_resource(1, None).ok()) // build.rs가 넣은 아이콘
+    };
+    let window = builder.build(&event_loop)?;
+    #[cfg(windows)]
+    paint_frame(&window, window.theme());
+    let background = if window.theme() == Theme::Dark { (18, 18, 18, 255) } else { (255, 255, 255, 255) };
+    let proxy = event_loop.create_proxy();
+    let actions = Arc::new(Mutex::new(HashMap::new()));
+    // 지정하지 않으면 실행 파일 옆에 데이터 폴더가 생긴다.
+    let mut context = WebContext::new(env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Sift")));
+    let webview = WebViewBuilder::new_with_web_context(&mut context)
+        .with_background_color(background)
+        .with_custom_protocol("app".into(), |_, request| {
+            let (kind, body): (_, &'static [u8]) = match request.uri().path() {
+                "/font.woff2" => ("font/woff2", include_bytes!("../assets/PretendardVariable.woff2")),
+                _ => ("text/html; charset=utf-8", include_bytes!("page.html")),
+            };
+            Response::builder().header("Content-Type", kind).body(body.into()).expect("고정된 헤더라 실패하지 않는다")
+        })
+        .with_url("app://localhost/")
+        .with_ipc_handler(move |request| {
+            let (proxy, roots, actions) = (proxy.clone(), roots.clone(), actions.clone());
+            let send = move |script| {
+                let _ = proxy.send_event(script);
+            };
+            if request.body() == "scan" {
+                thread::spawn(move || {
+                    let inventory = collect::collect(&roots);
+                    *actions.lock().unwrap() = inventory.actions();
+                    send(format!("render({})", json(&inventory)));
+                    thread::scope(|s| {
+                        s.spawn(|| send(format!("fill({{}}, {})", json(&collect::plugin_extras(&inventory)))));
+                        collect::sizes(&inventory, |sizes| send(format!("fill({}, {{}})", json(&sizes))));
+                    });
+                });
+            } else if let Some(command) = request.body().strip_prefix("perf").filter(|_| cfg!(windows)) {
+                #[cfg(windows)]
+                {
+                    let command = command.to_string();
+                    thread::spawn(move || {
+                        // 이름이 없으면 기록을 읽어 달라는 뜻이다.
+                        if let Some(name) = command.strip_prefix(':') {
+                            send(format!("perfDone({})", json(&perf::command(name).err())));
+                        }
+                        send(format!("perf({})", json(&perf::view())));
+                    });
+                }
+            } else if request.body() == "usage" {
+                thread::spawn(move || send(format!("used({})", json(&usage::usage()))));
+            } else if let Some(id) = request.body().strip_prefix("act:").and_then(|id| id.parse::<u64>().ok()) {
+                thread::spawn(move || {
+                    // 꺼내면서 지워 같은 동작이 두 번 실행되지 않게 한다.
+                    let action: Option<actions::Action> = actions.lock().unwrap().remove(&id);
+                    let result = action.map_or(Err("목록이 바뀌었습니다. 다시 읽어 주세요.".into()), |a| {
+                        let _paused = collect::pause_sizes();
+                        a.execute()
+                    });
+                    send(format!("done({})", json(&result.err())));
+                });
+            }
+        })
+        .build(&window)?;
+    event_loop.run(move |event, _, control_flow| {
+        let _ = (&window, &context);
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::UserEvent(script) => {
+                let _ = webview.evaluate_script(&script);
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
+            #[cfg(windows)]
+            Event::WindowEvent { event: WindowEvent::ThemeChanged(theme), .. } => paint_frame(&window, theme),
+            _ => {}
+        }
+    })
+}
+
+/// 제목 줄과 테두리에 Windows 강조색 대신 page.html의 --chrome, --ink, --control-line을 칠한다.
+#[cfg(windows)]
+fn paint_frame(window: &tao::window::Window, theme: Theme) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::{Foundation::HWND, Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute}};
+    // 색은 0xBBGGRR 순서다.
+    let (chrome, ink, line): (u32, u32, u32) =
+        if theme == Theme::Dark { (0x1c1c1c, 0xf2f2f2, 0x333333) } else { (0xf2f2f2, 0x111111, 0xd4d4d4) };
+    for (attribute, color) in [(DWMWA_CAPTION_COLOR, chrome), (DWMWA_TEXT_COLOR, ink), (DWMWA_BORDER_COLOR, line)] {
+        // SAFETY: 창은 살아 있고 color는 호출이 끝날 때까지 유효하다. Windows 10은 이 속성이 없어 실패하며 기본색으로 남는다.
+        let _ = unsafe { DwmSetWindowAttribute(HWND(window.hwnd() as _), attribute, (&raw const color).cast(), 4) };
+    }
+}
+
+#[cfg(windows)]
+fn show_error(message: &str) {
+    use windows::{Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW}, core::{HSTRING, w}};
+    // SAFETY: 두 문자열은 호출이 끝날 때까지 살아 있다.
+    unsafe { MessageBoxW(None, &HSTRING::from(message), w!("Sift"), MB_ICONERROR) };
+}
+
+#[cfg(not(windows))]
+fn show_error(message: &str) {
+    eprintln!("{message}");
+}

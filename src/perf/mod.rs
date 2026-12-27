@@ -1,0 +1,65 @@
+//! 성능 화면. 수집기가 모은 기록을 읽어 나빠진 것과 그 무렵 바뀐 것을 보인다.
+mod bench;
+mod collector;
+mod judge;
+mod sample;
+mod store;
+mod switch;
+
+pub use collector::run as collect;
+use serde_json::{Value, json};
+use store::Store;
+pub use switch::update;
+
+const COLLECTOR: &str = r"Local\SiftCollector";
+const BENCH: &str = r"Local\SiftBench";
+
+/// 화면이 부탁할 수 있는 일은 여기 적힌 것뿐이다.
+pub fn command(name: &str) -> Result<(), String> {
+    match name {
+        "on" => switch::turn_on(),
+        "off" => switch::turn_off(),
+        "admin-on" => switch::admin(true),
+        "admin-off" => switch::admin(false),
+        "measure" => {
+            let folder = store::folder().ok_or("사용자 폴더를 찾지 못했습니다.")?;
+            collector::measure(&Store::open(&folder).map_err(|e| e.to_string())?, &folder, &|| false)
+        }
+        "clear" => clear(),
+        _ => Err("알 수 없는 명령입니다.".into()),
+    }
+}
+
+/// 기록을 휴지통으로 옮긴다. 수집 중이면 파일이 잠겨 있으므로 먼저 꺼야 한다.
+fn clear() -> Result<(), String> {
+    if switch::is_on() {
+        return Err("수집을 끈 뒤에 지울 수 있습니다.".into());
+    }
+    let files = files();
+    trash::delete_all(files).map_err(|e| format!("휴지통으로 옮기지 못했습니다. ({e})"))
+}
+
+fn files() -> Vec<std::path::PathBuf> {
+    let Some(folder) = store::folder() else { return vec![] };
+    ["perf.db", "perf.db-wal", "perf.db-shm"].map(|f| folder.join(f)).into_iter().filter(|f| f.is_file()).collect()
+}
+
+pub fn view() -> Value {
+    let size: u64 = files().iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+    let (on, admin) = (switch::is_on(), switch::admin_is_on());
+    let mut view = json!({ "on": on, "admin": admin, "size": size, "measuring": switch::Signal::exists(BENCH) });
+    // 한 번도 켜지 않은 PC에는 파일을 만들지 않는다.
+    if let Some(folder) = store::folder().filter(|_| size > 0) {
+        let read = Store::open(&folder).and_then(|mut store| {
+            store.read_hardware(&switch::hardware_file())?;
+            store.summarize()?;
+            store.view()
+        });
+        match read {
+            Ok(Value::Object(found)) => view.as_object_mut().expect("위에서 만든 객체이다").extend(found),
+            Ok(_) => {}
+            Err(e) => view["error"] = e.to_string().into(),
+        }
+    }
+    view
+}

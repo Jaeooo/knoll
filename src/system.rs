@@ -1,0 +1,160 @@
+//! 자동 실행, 열린 포트, 환경변수. Windows에서만 읽는다.
+use crate::actions::{Action, Kind};
+use crate::collect::{Item, powershell, string};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::path::Path;
+
+#[derive(Default)]
+pub struct System {
+    pub startup: Vec<Item>,
+    pub ports: Vec<Item>,
+    pub env: Vec<Item>,
+}
+
+const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
+
+pub fn system() -> Result<System, String> {
+    let found = powershell(include_str!("windows_system.ps1"))?;
+    let list = |key: &str| found[key].as_array().cloned().unwrap_or_default();
+    let icons = crate::icons::Icons::new();
+    let item = |value: &Value, source: &str| {
+        let path = string(&value["path"]).replace('/', r"\");
+        let icon = icons.file_icon(&path).unwrap_or_default();
+        Item { name: string(&value["name"]), detail: string(&value["detail"]), icon, path, source: source.into(), ..Default::default() }
+    };
+
+    let mut startup = vec![];
+    for value in list("startup") {
+        let state = value["state"].as_u64().unwrap_or(2) as u8;
+        let off = is_off(state);
+        let mine = value["mine"] == true;
+        let mut entry = Item { off, ..item(&value, "시작 프로그램") };
+        entry.actions.extend(mine.then(|| toggle_startup(&string(&value["list"]), &entry.name, state)).flatten());
+        entry.note = if mine { "" } else { "모든 사용자에게 적용되어 관리자 권한이 필요합니다. 작업 관리자의 시작 앱에서 켜고 끌 수 있습니다." };
+        entry.name = entry.name.trim_end_matches(".lnk").into();
+        // 등록된 이름은 "Talk"처럼 알아보기 어려울 때가 많아 프로그램이 밝힌 이름을 앞에 둔다.
+        if !entry.detail.is_empty() {
+            std::mem::swap(&mut entry.name, &mut entry.detail);
+        }
+        if entry.name == entry.detail {
+            entry.detail.clear();
+        }
+        startup.push(entry);
+    }
+    startup.extend(list("storeStartup").iter().map(|value| Item {
+        off: value["on"] == false,
+        note: "Windows 설정의 앱 > 시작 프로그램에서 켜고 끌 수 있습니다.",
+        ..item(value, "Store 앱")
+    }));
+    for value in list("tasks") {
+        let off = value["on"] == false;
+        let mine = value["mine"] == true;
+        let mut entry = Item { off, version: triggers(&value["triggers"]), ..item(&value, "예약 작업") };
+        entry.actions.extend(mine.then(|| toggle_task(&string(&value["id"]), off)).flatten());
+        // 사용자별로 만든 작업의 이름 끝에는 긴 계정 번호가 붙는다.
+        entry.name = entry.name.split("-S-1-").next().unwrap_or_default().into();
+        entry.note = if mine { "" } else { "관리자 권한으로 만든 작업입니다. Windows의 작업 스케줄러에서 켜고 끌 수 있습니다." };
+        startup.push(entry);
+    }
+    startup.extend(list("services").iter().map(|value| Item {
+        version: if value["running"] == true { "실행 중" } else { "멈춤" }.into(),
+        note: "서비스를 바꾸려면 관리자 권한이 필요하고 다른 프로그램이 멈출 수 있어 조회만 합니다.",
+        ..item(value, "서비스")
+    }));
+
+    let mut ports: Vec<Item> = list("ports")
+        .iter()
+        .map(|value| {
+            let open = value["open"] == true;
+            let numbers: Vec<String> = value["ports"].as_array().into_iter().flatten().map(Value::to_string).collect();
+            let script = string(&value["script"]);
+            let base = item(value, if open { "다른 기기에서도 접속 가능" } else { "이 PC에서만 접속" });
+            Item {
+                version: numbers.join(", "),
+                detail: if script.is_empty() { base.detail.clone() } else { script },
+                date: value["started"].clone(),
+                note: if open { "모든 네트워크의 접속을 기다리는 포트가 있습니다. 실제 접속은 방화벽이 막고 있을 수 있습니다." } else { "" },
+                ..base
+            }
+        })
+        .collect();
+    ports.sort_by_key(|p| p.source.starts_with("이 PC"));
+
+    let scope = |value: &Value| if value["scope"] == "user" { "사용자" } else { "시스템" };
+    let mut seen = HashSet::new();
+    let folders = list("folders").into_iter().map(|value| {
+        let path = string(&value["path"]);
+        let repeated = !seen.insert(path.trim_end_matches('\\').to_lowercase());
+        let state = if !Path::new(&path).is_dir() { "없는 폴더" } else if repeated { "중복" } else { "" };
+        Item { name: path.clone(), version: state.into(), source: format!("PATH ({})", scope(&value)), path, ..Default::default() }
+    });
+    let mut env: Vec<Item> = folders.collect();
+    env.extend(list("variables").iter().map(|value| Item {
+        name: string(&value["name"]),
+        source: format!("{} 변수", scope(value)),
+        note: "값에는 API 키 같은 비밀이 들어 있을 수 있어 읽지 않습니다.",
+        ..Default::default()
+    }));
+    Ok(System { startup, ports, env })
+}
+
+/// 작업 관리자가 남기는 값의 첫 바이트가 홀수이면 꺼진 것이다.
+fn is_off(state: u8) -> bool {
+    state % 2 == 1
+}
+
+/// 작업 관리자와 같은 자리에 켜짐과 꺼짐만 적는다. 프로그램의 등록은 지우지 않는다.
+fn toggle_startup(list: &str, name: &str, state: u8) -> Option<Action> {
+    let data = format!("{}{}", if is_off(state) { "02" } else { "03" }, "0".repeat(22));
+    let key = format!(r"{APPROVED}\{list}");
+    windows_action(is_off(state), "reg", name, ["add", &key, "/v", name, "/t", "REG_BINARY", "/d", &data, "/f"].to_vec())
+}
+
+fn toggle_task(id: &str, off: bool) -> Option<Action> {
+    windows_action(off, "schtasks", id, vec!["/Change", "/TN", id, if off { "/ENABLE" } else { "/DISABLE" }])
+}
+
+/// 이름이 명령의 옵션으로 읽히거나 따옴표를 깨뜨릴 수 있으면 동작을 만들지 않는다.
+fn windows_action(off: bool, program: &'static str, name: &str, args: Vec<&str>) -> Option<Action> {
+    let safe = !name.is_empty() && !name.starts_with(['/', '-']) && !name.contains(|c: char| c == '"' || c.is_control());
+    let args = args.into_iter().map(String::from).collect();
+    safe.then(|| Action::new(if off { "켜기" } else { "끄기" }, Kind::Run { program, args }))
+}
+
+fn triggers(value: &Value) -> String {
+    let mut names: Vec<&str> = value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|t| match t {
+            "MSFT_TaskLogonTrigger" => "로그인할 때",
+            "MSFT_TaskBootTrigger" => "부팅할 때",
+            "MSFT_TaskSessionStateChangeTrigger" => "잠금이 바뀔 때",
+            "MSFT_TaskDailyTrigger" => "매일",
+            "MSFT_TaskWeeklyTrigger" => "매주",
+            "MSFT_TaskTimeTrigger" => "정한 시각",
+            _ => "그 밖의 조건",
+        })
+        .collect();
+    names.dedup();
+    if names.is_empty() { "직접 실행".into() } else { names.join(", ") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_toggle_writes_the_opposite_state() {
+        let data = |state| match toggle_startup("Run", "Steam", state).unwrap() {
+            Action { label, kind: Kind::Run { args, .. }, .. } => (label, args[7].clone()),
+            _ => unreachable!(),
+        };
+        assert_eq!(data(2), ("끄기", format!("03{}", "0".repeat(22))));
+        assert_eq!(data(1), ("켜기", format!("02{}", "0".repeat(22))));
+        assert_eq!((data(3).0, data(4).0), ("켜기", "끄기"));
+        assert!(toggle_startup("Run", "/f", 2).is_none() && toggle_task("a\" /DELETE", true).is_none());
+    }
+}

@@ -1,0 +1,459 @@
+//! 성능 기록을 담는 SQLite 파일. 1분 값은 30일만 두고 하루 요약, 측정 결과, 사건은 계속 둔다.
+use super::bench::{self, Score};
+use super::judge::{Rule, Verdict, judge, percentile};
+use super::sample::{COLUMNS, CPU, Process, Sample};
+use rusqlite::{Connection, OptionalExtension, Result, params, params_from_iter};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub struct Store(Connection);
+
+const KEEP_SAMPLES: i64 = 30 * 86_400;
+
+pub struct Metric {
+    pub id: &'static str,
+    pub label: &'static str,
+    unit: &'static str,
+    rule: Rule,
+    /// 무엇을 뜻하고 어떻게 읽는지
+    about: &'static str,
+}
+
+const fn metric(id: &'static str, label: &'static str, unit: &'static str, rule: Rule, about: &'static str) -> Metric {
+    Metric { id, label, unit, rule, about }
+}
+
+/// 화면에 나오는 차례. 20%와 10%는 시작값이다. 언제나 같은 일을 시키는 측정은 흔들림이 작아 10%로 잡았다.
+pub const METRICS: [Metric; 20] = [
+    metric("bench_single", "코어 하나 속도", "점", Rule::Lower(0.1), "5초 동안 코어 하나로 같은 계산을 시킨 결과입니다. 높을수록 빠릅니다."),
+    metric("bench_all", "전체 코어 속도", "점", Rule::Lower(0.1), "모든 코어로 같은 계산을 2분 동안 시켰을 때 처음 10초의 속도입니다. 높을수록 빠릅니다."),
+    metric("bench_keep", "2분 뒤 유지율", "%", Rule::Lower(0.1), "2분 계산의 마지막 10초를 처음 10초와 비교한 값입니다. 처음 속도는 그대로인데 이 값만 떨어지면 냉각 문제일 수 있습니다."),
+    metric("read_ms", "디스크 읽기 시간", "ms", Rule::Higher(0.2), "작은 조각을 무작위로 읽을 때 한 번에 걸린 시간입니다. 낮을수록 빠릅니다."),
+    metric("write_mbps", "디스크 쓰기 속도", "MB/s", Rule::Lower(0.2), "128MB를 차례로 쓴 속도입니다. 높을수록 빠릅니다."),
+    metric("boot_s", "부팅 시간", "초", Rule::Higher(0.2), "Windows가 기록한 부팅 시간입니다. 관리자 권한으로 읽는 기록을 켜야 나옵니다."),
+    metric("crashes", "앱 충돌과 멈춤", "번", Rule::Count, "Windows가 기록한 앱의 충돌과 응답 없음의 수입니다. 최근 7일의 합을 평소 한 주와 비교합니다."),
+    metric("faults", "시스템 오류", "번", Rule::Count, "비정상 종료, 블루스크린, 하드웨어와 디스크 오류, 그래픽 드라이버 재시작의 수입니다."),
+    metric("stability", "Windows 안정성 점수", "점", Rule::Lower(0.2), "Windows가 오류와 설치 기록으로 매기는 1~10점의 점수입니다. 하루의 마지막 값입니다."),
+    metric("clock", "부하 중 CPU 클럭", "%", Rule::Lower(0.1), "CPU를 70% 넘게 쓴 때의 평균 클럭입니다. 기본 클럭이 100%입니다. 발열이나 전원 제한이 있으면 떨어집니다."),
+    metric("limited", "CPU 성능 제한", "분", Rule::Higher(0.2), "펌웨어나 전원 설정이 CPU 속도를 제한한 시간입니다."),
+    metric("gpu_temp", "GPU 최고 온도", "°C", Rule::Above(10.0), "그날 가장 높았던 온도입니다. 게임처럼 부하가 큰 일을 한 날에는 높아집니다."),
+    metric("ssd_temp", "SSD 최고 온도", "°C", Rule::Above(10.0), "한 시간마다 읽은 값 가운데 그날 가장 높았던 온도입니다."),
+    metric("ssd_wear", "SSD 수명 사용", "%", Rule::Show, "제조사가 보장한 쓰기 수명 가운데 쓴 비율입니다."),
+    metric("disk_ms", "디스크 응답 시간", "ms", Rule::Higher(0.2), "평소 쓰는 동안 디스크 요청 하나에 걸린 시간입니다. 하루 가운데 느린 쪽 5% 지점의 값입니다."),
+    metric("commit_pct", "메모리 약속량", "%", Rule::Higher(0.2), "프로그램에 내주기로 한 메모리가 한도에서 차지하는 비율입니다. 하루 가운데 높은 쪽 5% 지점의 값입니다."),
+    metric("free_mb", "여유 메모리", "GB", Rule::Show, "하루 가운데 적은 쪽 5% 지점의 값입니다."),
+    metric("cpu", "CPU 사용률", "%", Rule::Show, "켜져 있던 시간의 평균입니다. 많이 썼다고 느려진 것은 아니어서 판정하지 않습니다."),
+    metric("disk_free_mb", "남은 디스크 공간", "GB", Rule::Show, "Windows가 든 드라이브에서 그날 가장 적었던 값입니다."),
+    metric("on_min", "켜져 있던 시간", "분", Rule::Show, "수집기가 값을 읽은 시간입니다."),
+];
+
+const CRASHES: &str = "'crash','hang'";
+const FAULTS: &str = "'shutdown','bluescreen','hardware','graphics','disk'";
+/// 성능이 바뀐 까닭이 될 수 있는 사건
+const CHANGES: &str = "'update','driver','app','startup','folder','windows','power'";
+
+pub fn folder() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Sift"))
+}
+
+pub fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+#[derive(Serialize)]
+struct Shown<'a> {
+    id: &'a str,
+    label: &'a str,
+    unit: &'a str,
+    about: &'a str,
+    #[serde(flatten)]
+    verdict: Verdict,
+    /// 나빠진 날의 사흘 전부터 그날까지 바뀐 것
+    near: Vec<Value>,
+    days: Vec<(i64, f64)>,
+    hours: Vec<(i64, f64)>,
+}
+
+/// 관리자 권한 작업이 남긴 파일의 모양
+#[derive(Deserialize)]
+struct Hardware {
+    at: i64,
+    disks: Vec<HardwareDisk>,
+    boots: Vec<(i64, f64)>,
+}
+
+#[derive(Deserialize)]
+struct HardwareDisk {
+    temp: Option<f64>,
+    wear: Option<f64>,
+}
+
+impl Store {
+    pub fn open(folder: &Path) -> Result<Self> {
+        let _ = std::fs::create_dir_all(folder);
+        let db = Connection::open(folder.join("perf.db"))?;
+        // 창과 수집기가 함께 쓸 수 있다.
+        db.busy_timeout(Duration::from_secs(10))?;
+        let columns = COLUMNS.map(|c| format!("{c} REAL")).join(",");
+        // journal_mode는 바뀐 값을 돌려주므로 execute_batch로 부른다. 날짜 번호는 현지 날짜의 율리우스일이다.
+        db.execute_batch(&format!(
+            "PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+             CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, {columns});
+             CREATE TABLE IF NOT EXISTS names(id INTEGER PRIMARY KEY, name TEXT UNIQUE);
+             CREATE TABLE IF NOT EXISTS processes(at INTEGER, name INTEGER, cpu INTEGER, memory INTEGER, io INTEGER, PRIMARY KEY(at, name)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS days(day INTEGER, metric TEXT, value REAL, PRIMARY KEY(day, metric)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS day_processes(day INTEGER, name INTEGER, cpu REAL, memory REAL, PRIMARY KEY(day, name)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS benches(at INTEGER PRIMARY KEY, version INTEGER, load REAL, single REAL, first REAL, last REAL,
+               clock_first REAL, clock_last REAL, write_mbps REAL, read_ms REAL);
+             CREATE TABLE IF NOT EXISTS events(at INTEGER, kind TEXT, name TEXT, detail TEXT, PRIMARY KEY(at, kind, name)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS snapshots(kind TEXT, name TEXT, value TEXT, PRIMARY KEY(kind, name)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value) WITHOUT ROWID;"
+        ))?;
+        Ok(Self(db))
+    }
+
+    pub fn meta(&self, key: &str) -> Option<i64> {
+        self.0.query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
+    }
+
+    pub fn set_meta(&self, key: &str, value: Option<i64>) -> Result<usize> {
+        match value {
+            Some(value) => self.0.execute("INSERT OR REPLACE INTO meta VALUES(?1,?2)", params![key, value]),
+            None => self.0.execute("DELETE FROM meta WHERE key=?1", [key]),
+        }
+    }
+
+    pub fn add_sample(&mut self, at: i64, sample: &Sample, processes: &[(String, Process)]) -> Result<()> {
+        let tx = self.0.transaction()?;
+        let marks = vec!["?"; COLUMNS.len()].join(",");
+        tx.execute(&format!("INSERT OR REPLACE INTO samples VALUES({at},{marks})"), params_from_iter(sample))?;
+        for (name, p) in processes {
+            tx.execute("INSERT OR IGNORE INTO names(name) VALUES(?1)", [name])?;
+            tx.execute(
+                "INSERT OR REPLACE INTO processes SELECT ?1, id, ?3, ?4, ?5 FROM names WHERE name=?2",
+                params![at, name, (p.cpu * 10.0).round() as i64, p.memory_mb.round() as i64, p.io_kb.round() as i64],
+            )?;
+        }
+        tx.commit()
+    }
+
+    /// 최근 `minutes`분의 평균 CPU 사용률
+    pub fn recent_cpu(&self, minutes: i64) -> Option<f64> {
+        self.0.query_row("SELECT avg(cpu) FROM samples WHERE at>?1", [now() - minutes * 60], |r| r.get(0)).ok().flatten()
+    }
+
+    /// `load`는 측정 직전의 CPU 사용률이다. 25% 이상이면 다른 프로그램 때문에 느렸을 수 있어 판정에 쓰지 않는다.
+    pub fn add_bench(&self, load: f64, s: &Score) -> Result<()> {
+        let disk = s.disk.as_ref();
+        self.0.execute(
+            "INSERT OR REPLACE INTO benches VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![now(), bench::VERSION, load, s.single, s.first, s.last, s.clock_first, s.clock_last, disk.map(|d| d.write_mbps), disk.map(|d| d.read_ms)],
+        )?;
+        Ok(())
+    }
+
+    pub fn benched_today(&self) -> bool {
+        let quiet = "SELECT count(*) FROM benches WHERE load<25 AND date(at,'unixepoch','localtime')=date('now','localtime')";
+        self.0.query_row(quiet, [], |r| r.get::<_, i64>(0)).is_ok_and(|n| n > 0)
+    }
+
+    pub fn add_event(&self, at: i64, kind: &str, name: &str, detail: &str) -> Result<usize> {
+        self.0.execute("INSERT OR IGNORE INTO events VALUES(?1,?2,?3,?4)", params![at, kind, name, detail])
+    }
+
+    /// 지난번에 본 것과 비교해 바뀐 것을 사건으로 남긴다. 처음 보는 종류는 기준으로만 저장한다.
+    /// 읽기에 실패하면 모두 지워진 것처럼 보이므로 빈 목록은 무시한다.
+    pub fn snapshot(&mut self, kind: &str, found: &BTreeMap<String, String>) -> Result<()> {
+        if found.is_empty() {
+            return Ok(());
+        }
+        let known: BTreeMap<String, String> = {
+            let mut query = self.0.prepare("SELECT name, value FROM snapshots WHERE kind=?1")?;
+            query.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?
+        };
+        let tx = self.0.transaction()?;
+        let at = now();
+        if !known.is_empty() {
+            let event = |name: &str, detail: String| tx.execute("INSERT OR IGNORE INTO events VALUES(?1,?2,?3,?4)", params![at, kind, name, detail]);
+            for (name, value) in found {
+                match known.get(name) {
+                    Some(old) if old == value => {}
+                    Some(old) => drop(event(name, format!("{old}에서 {value}"))?),
+                    None => drop(event(name, format!("추가 {value}").trim().into())?),
+                }
+            }
+            for name in known.keys().filter(|n| !found.contains_key(*n)) {
+                event(name, "삭제".into())?;
+            }
+        }
+        tx.execute("DELETE FROM snapshots WHERE kind=?1", [kind])?;
+        for (name, value) in found {
+            tx.execute("INSERT INTO snapshots VALUES(?1,?2,?3)", params![kind, name, value])?;
+        }
+        tx.commit()
+    }
+
+    /// 폴더 용량은 늘 조금씩 바뀌므로 지난 기록과 1GB 넘게 달라졌을 때만 남긴다.
+    pub fn folder_size(&self, name: &str, bytes: u64) -> Result<()> {
+        const GB: f64 = 1_073_741_824.0;
+        let known: Option<String> = self.0.query_row("SELECT value FROM snapshots WHERE kind='folder' AND name=?1", [name], |r| r.get(0)).optional()?;
+        let old = known.and_then(|v| v.parse::<f64>().ok());
+        let change = (bytes as f64 - old.unwrap_or(bytes as f64)) / GB;
+        if change.abs() >= 1.0 {
+            self.add_event(now(), "folder", name, &format!("{change:+.1}GB"))?;
+        }
+        if old.is_none() || change.abs() >= 1.0 {
+            self.0.execute("INSERT OR REPLACE INTO snapshots VALUES('folder',?1,?2)", params![name, bytes.to_string()])?;
+        }
+        Ok(())
+    }
+
+    pub fn add_stability(&self, at: i64, value: f64) -> Result<usize> {
+        self.0.execute("INSERT OR REPLACE INTO days VALUES(julianday(date(?1,'unixepoch','localtime'))+0.5,'stability',?2)", params![at, value])
+    }
+
+    /// 관리자 권한 작업이 남긴 파일을 읽는다. 일반 권한으로는 바꿀 수 없는 폴더에 있다.
+    pub fn read_hardware(&self, file: &Path) -> Result<()> {
+        let Some(found) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<Hardware>(&b).ok()) else { return Ok(()) };
+        if self.meta("hardware") == Some(found.at) {
+            return Ok(());
+        }
+        let highest = |value: fn(&HardwareDisk) -> Option<f64>| found.disks.iter().filter_map(value).reduce(f64::max);
+        // 온도를 알리지 않는 디스크는 0을 돌려준다.
+        for (metric, value) in [("ssd_temp", highest(|d| d.temp).filter(|t| *t > 0.0)), ("ssd_wear", highest(|d| d.wear))] {
+            let Some(value) = value else { continue };
+            self.0.execute(
+                "INSERT INTO days VALUES(julianday(date(?1,'unixepoch','localtime'))+0.5,?2,?3) ON CONFLICT DO UPDATE SET value=max(value,excluded.value)",
+                params![found.at, metric, value],
+            )?;
+        }
+        for (at, seconds) in &found.boots {
+            self.add_event(*at, "boot", "", &format!("{seconds:.1}"))?;
+        }
+        self.set_meta("hardware", Some(found.at))?;
+        Ok(())
+    }
+
+    /// 1분 값과 사건을 하루 값으로 줄이고 오래된 1분 값을 지운다. 여러 번 불러도 결과가 같다.
+    pub fn summarize(&mut self) -> Result<()> {
+        let today = self.today()?;
+        let from = self.meta("summarized").unwrap_or(0);
+        let tx = self.0.transaction()?;
+        let mut days: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
+        {
+            let mut query = tx.prepare("SELECT cast(julianday(date(at,'unixepoch','localtime'))+0.5 AS INTEGER) AS day, * FROM samples WHERE day>=?1")?;
+            let mut rows = query.query([from])?;
+            while let Some(row) = rows.next()? {
+                let mut sample = Sample::default();
+                for (n, value) in sample.iter_mut().enumerate() {
+                    *value = row.get(n + 2)?;
+                }
+                days.entry(row.get(0)?).or_default().push(sample);
+            }
+        }
+        for (day, samples) in &days {
+            let column = |name: &str| COLUMNS.iter().position(|c| *c == name).expect("COLUMNS에 있는 이름만 쓴다");
+            let values = |name: &str| samples.iter().filter_map(|s| s[column(name)]).collect::<Vec<f64>>();
+            let mean = |v: &[f64]| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
+            let clocks: Vec<f64> = samples.iter().filter(|s| s[CPU].is_some_and(|c| c >= 70.0)).filter_map(|s| s[column("clock")]).collect();
+            let limits = values("limit_pct");
+            for (metric, value) in [
+                ("cpu", mean(&values("cpu"))),
+                ("clock", mean(&clocks).filter(|_| clocks.len() >= 5)),
+                ("limited", (!limits.is_empty()).then(|| limits.iter().filter(|l| **l < 99.5).count() as f64)),
+                ("free_mb", percentile(&values("free_mb"), 0.05)),
+                ("commit_pct", percentile(&values("commit_pct"), 0.95)),
+                ("disk_ms", percentile(&values("disk_ms"), 0.95)),
+                ("disk_free_mb", percentile(&values("disk_free_mb"), 0.0)),
+                ("gpu_temp", percentile(&values("gpu_temp"), 1.0)),
+                ("on_min", Some(samples.len() as f64)),
+            ] {
+                if let Some(value) = value {
+                    tx.execute("INSERT OR REPLACE INTO days VALUES(?1,?2,?3)", params![day, metric, value])?;
+                }
+            }
+            // 상위에 들지 않은 분은 0으로 보고 하루 평균을 낸다.
+            tx.execute(
+                "INSERT OR REPLACE INTO day_processes SELECT ?1, name, sum(cpu)/10.0/?2, max(memory) FROM processes
+                 WHERE at>=unixepoch(?1-0.5,'julianday','utc') AND at<unixepoch(?1+0.5,'julianday','utc') GROUP BY name",
+                params![day, samples.len() as f64],
+            )?;
+        }
+        tx.execute("DELETE FROM days WHERE metric IN ('bench_single','bench_all','bench_keep','read_ms','write_mbps','boot_s','crashes','faults')", [])?;
+        // 하루에 여러 번 쟀으면 가장 좋은 값을 쓴다. 느린 값은 다른 프로그램 때문일 때가 많다.
+        for (metric, value) in [("bench_single", "max(single)"), ("bench_all", "max(first)"), ("bench_keep", "max(100*last/first)"), ("read_ms", "min(read_ms)"), ("write_mbps", "max(write_mbps)")] {
+            tx.execute(
+                &format!("INSERT INTO days SELECT julianday(date(at,'unixepoch','localtime'))+0.5, '{metric}', {value} AS v FROM benches WHERE version=?1 AND load<25 GROUP BY 1 HAVING v IS NOT NULL"),
+                [bench::VERSION],
+            )?;
+        }
+        tx.execute("INSERT INTO days SELECT julianday(date(at,'unixepoch','localtime'))+0.5, 'boot_s', avg(detail) FROM events WHERE kind='boot' GROUP BY 1", [])?;
+        // 사건이 없던 날은 0이다. 기록은 가장 오래된 사건이 있던 날부터 남아 있다고 본다.
+        for (metric, kinds) in [("crashes", CRASHES), ("faults", FAULTS)] {
+            tx.execute(
+                &format!(
+                    "WITH RECURSIVE all_days(d) AS (SELECT cast(julianday(date(min(at),'unixepoch','localtime'))+0.5 AS INTEGER) FROM events WHERE kind IN ({CRASHES},{FAULTS},'update')
+                       UNION ALL SELECT d+1 FROM all_days WHERE d<?1)
+                     INSERT INTO days SELECT d, '{metric}', (SELECT count(*) FROM events WHERE kind IN ({kinds}) AND cast(julianday(date(at,'unixepoch','localtime'))+0.5 AS INTEGER)=d)
+                     FROM all_days WHERE d IS NOT NULL"
+                ),
+                [today],
+            )?;
+        }
+        tx.execute("INSERT OR REPLACE INTO meta VALUES('summarized',?1)", [today])?;
+        for table in ["samples", "processes"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - KEEP_SAMPLES])?;
+        }
+        tx.commit()?;
+        self.0.execute_batch("PRAGMA incremental_vacuum; PRAGMA wal_checkpoint(TRUNCATE);")
+    }
+
+    fn today(&self) -> Result<i64> {
+        self.0.query_row("SELECT cast(julianday(date('now','localtime'))+0.5 AS INTEGER)", [], |r| r.get(0))
+    }
+
+    fn days_of(&self, metric: &str, today: i64) -> Result<Vec<(i64, f64)>> {
+        let mut query = self.0.prepare("SELECT day, value FROM days WHERE metric=?1 AND day<=?2 ORDER BY day")?;
+        query.query_map(params![metric, today], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+    }
+
+    pub fn verdicts(&self) -> Result<Vec<(&'static Metric, Verdict, Vec<(i64, f64)>)>> {
+        let today = self.today()?;
+        METRICS.iter().map(|m| self.days_of(m.id, today).map(|days| (m, judge(m.rule, &days, today), days))).collect()
+    }
+
+    fn events(&self, filter: &str, values: impl rusqlite::Params) -> Result<Vec<Value>> {
+        let sql = format!(
+            "SELECT cast(julianday(date(at,'unixepoch','localtime'))+0.5 AS INTEGER) AS day, kind, name, detail, count(*), max(at) FROM events
+             WHERE kind!='boot' AND {filter} GROUP BY day, kind, name, detail ORDER BY 6 DESC LIMIT 400"
+        );
+        let mut query = self.0.prepare(&sql)?;
+        let row = |r: &rusqlite::Row| {
+            let text = |n| r.get::<_, String>(n);
+            Ok(json!({ "day": r.get::<_, i64>(0)?, "kind": text(1)?, "name": text(2)?, "detail": text(3)?, "count": r.get::<_, i64>(4)? }))
+        };
+        query.query_map(values, row)?.collect()
+    }
+
+    /// 성능 화면에 보낼 모든 것
+    pub fn view(&self) -> Result<Value> {
+        let today = self.today()?;
+        let mut hours: BTreeMap<&str, Vec<(i64, f64)>> = BTreeMap::new();
+        for (id, value) in [
+            ("clock", "avg(CASE WHEN cpu>=70 THEN clock END)"), ("gpu_temp", "max(gpu_temp)"), ("disk_ms", "avg(disk_ms)"), ("commit_pct", "avg(commit_pct)"),
+            ("free_mb", "min(free_mb)"), ("cpu", "avg(cpu)"), ("disk_free_mb", "min(disk_free_mb)"),
+        ] {
+            let sql = format!("SELECT at/600*600 AS t, {value} AS v FROM samples WHERE at>?1 GROUP BY t HAVING v IS NOT NULL ORDER BY t");
+            let mut query = self.0.prepare(&sql)?;
+            hours.insert(id, query.query_map([now() - 86_400], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?);
+        }
+        let mut metrics = vec![];
+        for (m, verdict, mut days) in self.verdicts()? {
+            let near = match verdict.since {
+                Some(since) => self.events(
+                    &format!("kind IN ({CHANGES}) AND at>=unixepoch(?1-3.5,'julianday','utc') AND at<unixepoch(?1+0.5,'julianday','utc')"),
+                    [since],
+                )?,
+                None => vec![],
+            };
+            days.retain(|d| d.0 > today - 366);
+            metrics.push(Shown { id: m.id, label: m.label, unit: m.unit, about: m.about, verdict, near, days, hours: hours.remove(m.id).unwrap_or_default() });
+        }
+        let mut query = self.0.prepare(
+            "SELECT n.name, sum(CASE WHEN day>?1-7 THEN cpu END)/r.days AS recent, sum(CASE WHEN day<=?1-7 THEN cpu END)/r.earlier, max(CASE WHEN day>?1-7 THEN memory END)
+             FROM day_processes p JOIN names n ON n.id=p.name,
+               (SELECT count(CASE WHEN day>?1-7 THEN 1 END)*1.0 AS days, nullif(count(CASE WHEN day<=?1-7 THEN 1 END),0)*1.0 AS earlier FROM days WHERE metric='on_min' AND day>?1-37) r
+             WHERE day>?1-37 GROUP BY n.name HAVING recent>0 ORDER BY recent DESC LIMIT 10",
+        )?;
+        let programs: Vec<Value> = query
+            .query_map([today], |r| {
+                Ok(json!({ "name": r.get::<_, String>(0)?, "cpu": r.get::<_, f64>(1)?, "before": r.get::<_, Option<f64>>(2)?, "memory": r.get::<_, Option<f64>>(3)? }))
+            })?
+            .collect::<Result<_>>()?;
+        let bench: Option<(i64, f64)> = self.0.query_row("SELECT at, load FROM benches ORDER BY at DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let since: Option<i64> = self.0.query_row("SELECT min(day) FROM days WHERE metric='on_min'", [], |r| r.get(0))?;
+        Ok(json!({ "today": today, "since": since, "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("at>?1", [now() - 90 * 86_400])? }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new(name: &str) -> Self {
+            Self(std::env::temp_dir().join(format!("sift-perf-{name}-{}", std::process::id())))
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn sample(cpu: f64, clock: f64) -> Sample {
+        std::array::from_fn(|n| Some([cpu, clock].get(n).copied().unwrap_or(1.0)))
+    }
+
+    fn day_value(store: &Store, metric: &str, day: i64) -> Option<f64> {
+        store.days_of(metric, i64::MAX).unwrap().into_iter().find(|d| d.0 == day).map(|d| d.1)
+    }
+
+    #[test]
+    fn days_keep_what_expired_samples_said() {
+        let temp = Temp::new("days");
+        let mut store = Store::open(&temp.0).unwrap();
+        let today = store.today().unwrap();
+        // 정오를 기준으로 넣어 시험하는 시각과 상관없이 같은 날에 든다.
+        let noon = |day: i64| store.0.query_row("SELECT unixepoch(?1,'julianday','utc')", [day as f64], |r| r.get::<_, i64>(0)).unwrap();
+        let (old, recent) = (noon(today - 40), noon(today - 1));
+        for minute in 0..10 {
+            let busy = [("game.exe".to_string(), Process { cpu: 50.0, memory_mb: 100.0, io_kb: 0.0 })];
+            store.add_sample(old + minute * 60, &sample(80.0, 110.0), &busy).unwrap();
+            store.add_sample(recent + minute * 60, &sample(if minute < 5 { 10.0 } else { 90.0 }, 100.0), &busy[..usize::from(minute < 5)]).unwrap();
+        }
+        store.add_event(recent, "crash", "a.exe", "").unwrap();
+        store.summarize().unwrap();
+        store.summarize().unwrap();
+        assert_eq!(day_value(&store, "clock", today - 40), Some(110.0));
+        assert_eq!(day_value(&store, "cpu", today - 1), Some(50.0));
+        assert_eq!((day_value(&store, "crashes", today - 1), day_value(&store, "crashes", today)), (Some(1.0), Some(0.0)));
+        let count = |table: &str| store.0.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!((count("samples"), count("day_processes")), (10, 2));
+        let view = store.view().unwrap();
+        assert_eq!(view["programs"][0]["cpu"], 25.0);
+    }
+
+    #[test]
+    fn snapshots_report_changes_but_not_the_first_look_or_failures() {
+        let temp = Temp::new("snapshots");
+        let mut store = Store::open(&temp.0).unwrap();
+        let list = |items: &[(&str, &str)]| items.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<BTreeMap<_, _>>();
+        store.snapshot("app", &list(&[("A", "1"), ("B", "1")])).unwrap();
+        store.snapshot("app", &list(&[])).unwrap();
+        assert!(store.events("1", []).unwrap().is_empty());
+        store.snapshot("app", &list(&[("A", "2"), ("C", "1")])).unwrap();
+        let mut found: Vec<String> = store.events("1", []).unwrap().iter().map(|e| format!("{} {}", e["name"], e["detail"])).collect();
+        found.sort();
+        assert_eq!(found, [r#""A" "1에서 2""#, r#""B" "삭제""#, r#""C" "추가 1""#]);
+    }
+
+    #[test]
+    fn hardware_file_fills_disk_and_boot_days() {
+        let temp = Temp::new("hardware");
+        let mut store = Store::open(&temp.0).unwrap();
+        let file = temp.0.join("hardware.json");
+        for (at, heat) in [(now() - 1, 50), (now(), 40)] {
+            std::fs::write(&file, format!(r#"{{"at":{at},"disks":[{{"temp":{heat},"wear":3}},{{"temp":null,"wear":null}}],"boots":[[{},21.5]]}}"#, now() - 86_400)).unwrap();
+            store.read_hardware(&file).unwrap();
+        }
+        store.summarize().unwrap();
+        let today = store.today().unwrap();
+        assert_eq!((day_value(&store, "ssd_temp", today), day_value(&store, "ssd_wear", today)), (Some(50.0), Some(3.0)));
+        assert_eq!(day_value(&store, "boot_s", today - 1), Some(21.5));
+    }
+}

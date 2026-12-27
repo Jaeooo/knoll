@@ -1,0 +1,901 @@
+use crate::actions::{Action, Kind};
+use crate::parse::{frontmatter, install_date, name_version, plugin_details, remote_label, version_in};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, UNIX_EPOCH};
+use std::{env, fs, sync::mpsc, thread};
+
+#[derive(Serialize, Default)]
+pub struct Item {
+    pub name: String,
+    pub version: String,
+    pub detail: String,
+    pub path: String,
+    pub source: String,
+    /// "YYYY-MM-DD", ISO 시각 또는 epoch 밀리초. 화면에서 현지 날짜로 바꾼다.
+    pub date: Value,
+    pub off: bool,
+    /// PNG data URL. 앱에만 있다.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    /// 바이트. 폴더는 오래 걸려 목록을 보인 뒤 Extras로 따로 보낸다.
+    pub size: Option<u64>,
+    /// Claude Code가 쓸 수 있는 스킬에만 있다.
+    pub usage: Option<Usage>,
+    pub actions: Vec<Action>,
+    /// 사용량 화면의 토큰
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used: Option<crate::usage::Tokens>,
+    /// (30분 단위 시각의 epoch 초, 토큰). 화면에서 현지 날짜로 묶는다.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub when: Vec<(u64, u64)>,
+    /// 여기서 정리할 수 없는 까닭
+    pub note: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct Usage {
+    count: u64,
+    last: u64,
+}
+
+#[derive(Serialize)]
+struct Section {
+    id: &'static str,
+    label: &'static str,
+    items: Vec<Item>,
+}
+
+#[derive(Serialize)]
+pub struct Inventory {
+    host: String,
+    sections: Vec<Section>,
+    warnings: Vec<String>,
+}
+
+impl Inventory {
+    pub fn actions(&self) -> HashMap<u64, Action> {
+        let items = self.sections.iter().flat_map(|s| &s.items);
+        items.flat_map(|i| &i.actions).map(|a| (a.id, a.clone())).collect()
+    }
+}
+
+#[derive(Default)]
+struct Found {
+    items: Vec<Item>,
+    warnings: Vec<String>,
+    /// WSL처럼 앱 목록을 읽을 때 함께 나오는 개발 환경
+    dev: Vec<Item>,
+}
+
+pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
+    let home = env::home_dir().unwrap_or_default();
+    let mut warnings: Vec<String> = extra_roots
+        .iter()
+        .filter(|r| !r.is_dir())
+        .map(|r| format!("폴더를 찾을 수 없음: {}", r.display()))
+        .collect();
+    #[cfg(windows)]
+    let system = thread::spawn(crate::system::system);
+    let (apps, packages, runtimes, (projects, folders)) = thread::scope(|s| {
+        let apps = s.spawn(|| apps().unwrap_or_else(|e| Found { warnings: vec![format!("앱: {e}")], ..Default::default() }));
+        let packages = s.spawn(|| packages(&home));
+        let runtimes = s.spawn(|| runtimes(&home));
+        let projects = projects(std::iter::once(&home).chain(extra_roots));
+        (apps.join().unwrap(), packages.join().unwrap(), runtimes.join().unwrap(), projects)
+    });
+    warnings.extend(apps.warnings);
+    warnings.extend(packages.warnings);
+    #[cfg(windows)]
+    let system = system.join().unwrap().unwrap_or_else(|e| {
+        warnings.push(format!("자동 실행, 포트, 환경변수: {e}"));
+        Default::default()
+    });
+    let dev = apps.dev.into_iter().chain(runtimes).chain(vscode_extensions(&home)).chain(folders).chain(caches(&home)).collect();
+    let plugins = plugins(&home);
+    let skills = skills(&home, &plugins, &projects);
+    let mcp = mcp(&home, &plugins, &projects);
+    let section = |id, label, items| Section { id, label, items };
+    let mut inventory = Inventory {
+        host: env::var("COMPUTERNAME").or_else(|_| run("hostname", &[]).map(|h| h.trim().into())).unwrap_or_default(),
+        sections: vec![
+            section("apps", "앱", apps.items),
+            section("packages", "CLI 패키지", packages.items),
+            section("dev", "개발 환경", dev),
+            section("skills", "스킬", skills),
+            section("plugins", "플러그인", plugins),
+            section("mcp", "MCP 서버", mcp),
+            section("projects", "프로젝트", projects),
+            #[cfg(windows)]
+            section("startup", "자동 실행", system.startup),
+            #[cfg(windows)]
+            section("ports", "열린 포트", system.ports),
+            #[cfg(windows)]
+            section("env", "환경변수", system.env),
+            // 기록은 화면을 열 때 읽는다.
+            #[cfg(windows)]
+            section("perf", "성능", vec![]),
+        ],
+        warnings,
+    };
+    // 기록이 커서 사용량 화면을 열 때 읽는다.
+    if crate::usage::available(&home) {
+        inventory.sections.push(section("usage", "사용량", vec![]));
+    }
+    inventory
+}
+
+// ---- 파일과 명령
+
+fn text(path: impl AsRef<Path>) -> String {
+    fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+}
+
+fn json(path: impl AsRef<Path>) -> Value {
+    serde_json::from_str(text(path).trim_start_matches('\u{feff}')).unwrap_or_default()
+}
+
+pub fn string(value: &Value) -> String {
+    value.as_str().unwrap_or_default().into()
+}
+
+fn keys(value: &Value) -> Vec<String> {
+    value.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+}
+
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> =
+        fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into()).collect();
+    names.sort();
+    names
+}
+
+fn modified(path: impl AsRef<Path>) -> u64 {
+    let time = fs::metadata(path).and_then(|m| m.modified()).ok();
+    time.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+
+fn base_name(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into()
+}
+
+pub fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String, String> {
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let (send, receive) = mpsc::channel();
+    // shortcut: 시간 초과 때 하위 프로세스는 남는다. 멈추는 도구가 실제로 나오면 종료 처리를 넣는다.
+    thread::spawn(move || send.send(command.output()));
+    let output = receive.recv_timeout(Duration::from_secs(90)).map_err(|_| "응답 시간 초과")?.map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into())
+    } else {
+        let error = String::from_utf8_lossy(&output.stderr);
+        let error = if error.trim().is_empty() { String::from_utf8_lossy(&output.stdout) } else { error };
+        Err(error.lines().find(|l| !l.trim().is_empty()).unwrap_or("명령 실패").into())
+    }
+}
+
+/// 설치되지 않은 도구는 None이다.
+#[cfg(windows)]
+pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
+    let path = env::var_os("PATH")?;
+    let file = env::split_paths(&path)
+        .flat_map(|d| ["exe", "cmd", "bat"].map(|x| d.join(format!("{name}.{x}"))))
+        .find(|f| f.is_file())?;
+    Some(run(file, args))
+}
+
+/// Mac의 앱은 터미널의 PATH를 물려받지 않으므로 로그인 셸을 거친다.
+#[cfg(not(windows))]
+pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
+    let shell = env::var("SHELL").unwrap_or("/bin/sh".into());
+    run(&shell, &["-lc", &format!("command -v {name}")]).ok()?;
+    Some(run(&shell, &["-lc", &format!("{name} {}", args.join(" "))]))
+}
+
+// ---- 앱
+
+#[cfg(windows)]
+pub fn powershell(script: &str) -> Result<Value, String> {
+    let root = env::var("SystemRoot").unwrap_or("C:\\Windows".into());
+    let shell = Path::new(&root).join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    let output = run(shell, &["-NoProfile", "-NonInteractive", "-Command", script])?;
+    serde_json::from_str(&output).map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn apps() -> Result<Found, String> {
+    let found = powershell(include_str!("windows_apps.ps1"))?;
+    let icons = crate::icons::Icons::new();
+    let mut seen = HashSet::new();
+    let mut items = vec![];
+    for (key, source) in [("desktop", "Windows 앱"), ("store", "Store 앱")] {
+        for app in found[key].as_array().into_iter().flatten() {
+            let (name, version) = (string(&app["name"]), string(&app["version"]));
+            if seen.insert((name.clone(), version.clone())) {
+                let text = |key: &str| app[key].as_str().unwrap_or_default();
+                let icon = icons.file_icon(text("icon")).or_else(|| icons.start_menu_icon(text("appId")));
+                items.push(Item {
+                    name,
+                    version,
+                    icon: icon.unwrap_or_default(),
+                    detail: string(&app["detail"]),
+                    // 따옴표나 /로 적은 앱이 있다.
+                    path: string(&app["path"]).replace('/', r"\").trim_matches(['"', ' ']).trim_end_matches('\\').into(),
+                    source: source.into(),
+                    date: install_date(text("date")).into(),
+                    size: app["size"].as_u64().filter(|s| *s > 0),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    let error = string(&found["storeError"]);
+    let mut dev = vec![];
+    let wsl_version = string(&found["wslVersion"]);
+    if !wsl_version.is_empty() {
+        dev.push(Item { name: "WSL".into(), version: wsl_version, detail: "Linux용 Windows 하위 시스템".into(), source: "WSL".into(), ..Default::default() });
+    }
+    dev.extend(found["wsl"].as_array().into_iter().flatten().map(|distro| {
+        let path = string(&distro["path"]).replace(r"\\?\", "");
+        let disk = Path::new(&path).join(string(&distro["disk"]));
+        Item {
+            name: string(&distro["name"]),
+            version: string(&distro["generation"]),
+            detail: "Linux 배포판".into(),
+            source: "WSL".into(),
+            size: fs::metadata(&disk).ok().map(|m| m.len()),
+            date: modified(&disk).into(),
+            note: "제거하면 배포판 안의 파일이 모두 사라지므로 여기서는 지우지 않습니다.",
+            path,
+            ..Default::default()
+        }
+    }));
+    Ok(Found { items, dev, warnings: if error.is_empty() { vec![] } else { vec![format!("Store 앱: {error}")] } })
+}
+
+#[cfg(target_os = "macos")]
+fn apps() -> Result<Found, String> {
+    let output = run("/usr/sbin/system_profiler", &["SPApplicationsDataType", "-json"])?;
+    let found: Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
+    let own = env::home_dir().unwrap_or_default().join("Applications");
+    let items = found["SPApplicationsDataType"].as_array().into_iter().flatten().filter_map(|app| {
+        let path = string(&app["path"]);
+        (path.starts_with("/Applications/") || Path::new(&path).starts_with(&own)).then(|| Item {
+            name: string(&app["_name"]),
+            version: string(&app["version"]),
+            source: "Mac 앱".into(),
+            date: app["lastModified"].clone(),
+            path,
+            ..Default::default()
+        })
+    });
+    Ok(Found { items: items.collect(), ..Default::default() })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn apps() -> Result<Found, String> {
+    Err("이 운영체제의 앱 목록은 아직 지원하지 않습니다.".into())
+}
+
+// ---- CLI 패키지
+
+fn packages(home: &Path) -> Found {
+    let (mut items, mut warnings) = (vec![], vec![]);
+    let mut add = |name: &str, output: Option<Result<String, String>>, read: &dyn Fn(&str) -> Vec<Item>| match output {
+        Some(Ok(output)) => items.extend(read(&output)),
+        Some(Err(e)) => warnings.push(format!("{name}: {e}")),
+        None => {}
+    };
+    // 제거 명령이 없는 도구는 관리자 권한이 필요하거나 아직 확인하지 않은 것이다.
+    let simple = |source: &'static str, remove: Option<(&'static str, &'static [&'static str])>| {
+        move |output: &str| -> Vec<Item> {
+            let found = output.lines().filter_map(name_version);
+            found
+                .map(|(name, version)| Item {
+                    actions: remove.and_then(|(program, args)| Action::run("제거", program, args, &name)).into_iter().collect(),
+                    name,
+                    version,
+                    source: source.into(),
+                    ..Default::default()
+                })
+                .collect()
+        }
+    };
+    thread::scope(|s| {
+        let npm = s.spawn(|| tool("npm", &["root", "-g"]));
+        let pnpm = s.spawn(|| tool("pnpm", &["ls", "-g", "--depth=0", "--json"]));
+        let uv = s.spawn(|| tool("uv", &["tool", "list"]));
+        let pipx = s.spawn(|| tool("pipx", &["list", "--short"]));
+        let cargo = s.spawn(|| tool("cargo", &["install", "--list"]));
+        let brew = s.spawn(|| tool("brew", &["list", "--formula", "--versions"]));
+        let choco = s.spawn(|| tool("choco", &["list", "--limit-output"]));
+        add("npm", npm.join().unwrap(), &|root| npm_packages(Path::new(root.trim())));
+        add("pnpm", pnpm.join().unwrap(), &pnpm_packages);
+        add("uv", uv.join().unwrap(), &simple("uv", Some(("uv", &["tool", "uninstall"]))));
+        add("pipx", pipx.join().unwrap(), &simple("pipx", Some(("pipx", &["uninstall"]))));
+        add("cargo", cargo.join().unwrap(), &simple("cargo", Some(("cargo", &["uninstall"]))));
+        add("brew", brew.join().unwrap(), &simple("Homebrew", Some(("brew", &["uninstall"]))));
+        add("choco", choco.join().unwrap(), &simple("Chocolatey", None));
+    });
+    if let Some(bun) = json(home.join(".bun/install/global/package.json"))["dependencies"].as_object() {
+        items.extend(bun.iter().map(|(name, version)| Item {
+            name: name.clone(),
+            version: string(version),
+            source: "bun".into(),
+            actions: Action::run("제거", "bun", &["remove", "-g"], name).into_iter().collect(),
+            ..Default::default()
+        }));
+    }
+    let scoop = env::var_os("SCOOP").map_or(home.join("scoop"), PathBuf::from).join("apps");
+    items.extend(names_in(&scoop).into_iter().map(|name| Item {
+        version: string(&json(scoop.join(&name).join("current/manifest.json"))["version"]),
+        path: scoop.join(&name).display().to_string(),
+        source: "Scoop".into(),
+        actions: Action::run("제거", "scoop", &["uninstall"], &name).filter(|_| name != "scoop").into_iter().collect(),
+        name,
+        ..Default::default()
+    }));
+    // uv 도구는 이름과 같은 폴더에 있다.
+    let uv = env::var_os("APPDATA").map_or(home.join(".local/share"), PathBuf::from).join("uv/tools");
+    for item in items.iter_mut().filter(|i| i.source == "uv") {
+        item.path = Some(uv.join(&item.name)).filter(|p| p.is_dir()).map(|p| p.display().to_string()).unwrap_or_default();
+    }
+    Found { items, warnings, ..Default::default() }
+}
+
+fn npm_packages(root: &Path) -> Vec<Item> {
+    let folders = names_in(root).into_iter().flat_map(|n| {
+        if n.starts_with('@') { names_in(&root.join(&n)).into_iter().map(|c| root.join(&n).join(c)).collect() } else { vec![root.join(n)] }
+    });
+    let read = folders.map(|path| (json(path.join("package.json")), path)).filter(|(p, _)| p["name"].is_string());
+    read.map(|(package, path)| Item {
+        name: string(&package["name"]),
+        version: string(&package["version"]),
+        detail: string(&package["description"]),
+        path: path.display().to_string(),
+        source: "npm".into(),
+        // npm과 corepack은 Node에 딸려 온다.
+        actions: Action::run("제거", "npm", &["uninstall", "-g"], package["name"].as_str().unwrap_or_default())
+            .filter(|_| !["npm", "corepack"].contains(&package["name"].as_str().unwrap_or_default()))
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    })
+    .collect()
+}
+
+fn pnpm_packages(output: &str) -> Vec<Item> {
+    let found: Value = serde_json::from_str(output).unwrap_or_default();
+    let groups = found.as_array().into_iter().flatten().filter_map(|g| g["dependencies"].as_object());
+    groups
+        .flatten()
+        .map(|(name, d)| Item {
+            name: name.clone(),
+            version: string(&d["version"]),
+            path: string(&d["path"]),
+            source: "pnpm".into(),
+            actions: Action::run("제거", "pnpm", &["remove", "-g"], name).into_iter().collect(),
+            ..Default::default()
+        })
+        .collect()
+}
+
+// ---- 개발 환경
+
+fn runtimes(home: &Path) -> Vec<Item> {
+    let commands: [(&str, &str, &[&str]); 9] = [
+        ("Node.js", "node", &["--version"]),
+        ("Bun", "bun", &["--version"]),
+        ("Deno", "deno", &["--version"]),
+        ("Python", "python", &["--version"]),
+        ("Go", "go", &["version"]),
+        (".NET SDK", "dotnet", &["--version"]),
+        ("Ruby", "ruby", &["--version"]),
+        ("PHP", "php", &["--version"]),
+        ("Java", "java", &["--version"]),
+    ];
+    let runtime = |name: String, version, detail: &str, path| Item { name, version, detail: detail.into(), path, source: "런타임".into(), ..Default::default() };
+    let mut items: Vec<Item> = thread::scope(|s| {
+        let running = commands.map(|(name, program, args)| (name, s.spawn(move || tool(program, args))));
+        // Windows의 python은 Store로 보내는 빈 껍데기일 수 있다. 버전을 답하지 못하면 없는 것으로 본다.
+        let answered = running.into_iter().filter_map(|(name, output)| Some((name, version_in(&output.join().ok()??.ok()?)?)));
+        answered.map(|(name, version)| runtime(name.into(), version, "명령줄에서 쓰는 버전", String::new())).collect()
+    });
+    let uv = env::var_os("APPDATA").map_or(home.join(".local/share"), PathBuf::from).join("uv/python");
+    let rust = env::var_os("RUSTUP_HOME").map_or(home.join(".rustup"), PathBuf::from).join("toolchains");
+    for (root, label, detail) in [(uv, "Python", "uv로 설치"), (rust, "Rust", "rustup 툴체인")] {
+        for folder in names_in(&root).into_iter().map(|n| root.join(n)).filter(|p| p.is_dir() && !p.is_symlink()) {
+            let name = base_name(&folder);
+            if name.starts_with('.') {
+                continue;
+            }
+            let version = name.split('-').find(|p| p.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(name.split('-').next().unwrap_or_default());
+            items.push(runtime(label.into(), version.into(), detail, folder.display().to_string()));
+        }
+    }
+    items
+}
+
+fn vscode_extensions(home: &Path) -> Vec<Item> {
+    let root = home.join(".vscode/extensions");
+    let listed = json(root.join("extensions.json"));
+    let read = listed.as_array().into_iter().flatten().filter_map(|e| {
+        let id = e["identifier"]["id"].as_str()?;
+        let path = root.join(e["relativeLocation"].as_str()?);
+        let package = json(path.join("package.json"));
+        let name = package["displayName"].as_str().filter(|n| !n.starts_with('%')).unwrap_or(id);
+        Some(Item {
+            name: name.into(),
+            version: string(&e["version"]),
+            detail: package["description"].as_str().filter(|d| !d.starts_with('%')).unwrap_or(id).into(),
+            path: path.display().to_string(),
+            source: "VS Code 확장".into(),
+            date: e["metadata"]["installedTimestamp"].clone(),
+            actions: Action::run("제거", "code", &["--uninstall-extension"], id).into_iter().collect(),
+            ..Default::default()
+        })
+    });
+    read.collect()
+}
+
+// ---- 목록을 보인 뒤 채우는 값
+
+static WALKING: Mutex<()> = Mutex::new(());
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// 용량을 재는 동안에는 폴더가 열려 있어 Windows가 이동을 거부한다. 재던 것을 멈추고, 돌려준 값을 쥔 동안 새로 재지 않게 한다.
+pub fn pause_sizes() -> MutexGuard<'static, ()> {
+    STOP.store(true, Ordering::Relaxed);
+    let guard = WALKING.lock().unwrap_or_else(|e| e.into_inner());
+    STOP.store(false, Ordering::Relaxed);
+    guard
+}
+
+fn in_section<'a>(inventory: &'a Inventory, id: &'static str) -> impl Iterator<Item = &'a self::Item> {
+    inventory.sections.iter().filter(move |s| s.id == id).flat_map(|s| &s.items)
+}
+
+/// 경로별 바이트. 개발 환경은 캐시가 커서 오래 걸리므로 나머지를 먼저 넘긴다.
+pub fn sizes(inventory: &Inventory, mut ready: impl FnMut(HashMap<String, u64>)) {
+    let _walking = WALKING.lock().unwrap_or_else(|e| e.into_inner());
+    // Steam 폴더 안의 게임처럼 다른 앱에 든 앱은 따로 보이므로 바깥 앱에서는 뺀다.
+    let apps: HashSet<PathBuf> =
+        in_section(inventory, "apps").filter(|i| !i.path.is_empty()).map(|i| lower(Path::new(&i.path))).collect();
+    for ids in [&["apps", "packages", "skills", "plugins"][..], &["dev"]] {
+        let paths: Vec<&str> = ids
+            .iter()
+            .flat_map(|id| in_section(inventory, id))
+            .filter(|i| i.size.is_none() && !i.path.is_empty())
+            .map(|i| i.path.as_str())
+            .collect();
+        let next = AtomicUsize::new(0);
+        let measure = || {
+            let mut sizes = vec![];
+            while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+                // 멈춘 폴더는 일부만 센 값이므로 버린다.
+                let Some(size) = folder_size(Path::new(path), &apps) else { break };
+                // 읽을 권한이 없는 폴더는 0이 되므로 모르는 값으로 둔다.
+                if size > 0 {
+                    sizes.push((path.to_string(), size));
+                }
+            }
+            sizes
+        };
+        ready(thread::scope(|s| {
+            let workers: Vec<_> = (0..8).map(|_| s.spawn(measure)).collect();
+            workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+        }));
+        if STOP.load(Ordering::Relaxed) {
+            return;
+        }
+    }
+}
+
+/// 플러그인 경로별 (세션마다 쓰는 토큰, 훅)
+pub fn plugin_extras(inventory: &Inventory) -> HashMap<String, (String, String)> {
+    thread::scope(|s| {
+        let details: Vec<_> = in_section(inventory, "plugins")
+            .filter_map(|p| match &p.actions.first()?.kind {
+                Kind::Run { args, .. } => Some((p.path.clone(), args.last()?.clone())),
+                _ => None,
+            })
+            .map(|(path, id)| (path, s.spawn(move || tool("claude", &["plugin", "details", &id]))))
+            .collect();
+        let read = details.into_iter();
+        read.filter_map(|(path, output)| Some((path, plugin_details(&output.join().ok()??.ok()?)))).collect()
+    })
+}
+
+// shortcut: 하드 링크로 나눠 쓰는 파일도 전부 센다. uv 가상 환경은 실제로 비는 용량이 더 작을 수 있다.
+fn lower(path: &Path) -> PathBuf {
+    path.to_string_lossy().to_lowercase().into()
+}
+
+pub fn folder_size(dir: &Path, skip: &HashSet<PathBuf>) -> Option<u64> {
+    let mut entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.try_fold(0, |sum, e| {
+        if STOP.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(sum + match e.file_type() {
+            Ok(t) if t.is_dir() && skip.contains(&lower(&e.path())) => 0,
+            Ok(t) if t.is_dir() => folder_size(&e.path(), skip)?,
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+    })
+}
+
+// ---- 스킬, 플러그인, MCP
+
+/// 스킬을 찾은 자리. 어디서 찾았는지에 따라 정리하는 방법이 다르다.
+#[derive(Clone, Copy, PartialEq)]
+enum Origin {
+    /// 사용자가 직접 넣은 폴더
+    Own,
+    Managed(&'static str),
+}
+
+fn skills(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
+    let usage = &json(home.join(".claude.json"))["skillUsage"];
+    let mut found: Vec<Item> = vec![];
+    let mut links: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    let mut own: HashSet<String> = HashSet::new();
+    // prefix는 Claude Code의 사용 기록에 붙는 이름 앞부분이다. Codex처럼 기록이 없는 곳은 None이다.
+    let mut scan = |root: PathBuf, source: &str, off: bool, prefix: Option<&str>, origin: Origin| {
+        // 폴더 자체가 스킬 하나인 플러그인도 있다.
+        let children = names_in(&root).into_iter().filter(|n| !n.starts_with('.')).map(|n| root.join(n));
+        for dir in std::iter::once(root.clone()).chain(children) {
+            // 정션과 심볼릭 링크도 경로로 확인하고, 실제 위치가 같으면 한 번만 센다.
+            let Ok(file) = fs::canonicalize(dir.join("SKILL.md")) else { continue };
+            let path = file.parent().unwrap_or(&file).display().to_string().replace(r"\\?\", "");
+            if origin == Origin::Own && dir != root {
+                if dir.is_symlink() {
+                    links.entry(path.clone()).or_default().push(dir.components().collect());
+                } else {
+                    own.insert(path.clone());
+                }
+            }
+            if let Some(known) = found.iter_mut().find(|k| k.path == path) {
+                if !known.source.split(", ").any(|s| s == source) {
+                    known.source += &format!(", {source}");
+                }
+                continue;
+            }
+            let (name, detail) = frontmatter(&text(&file));
+            let name = if name.is_empty() { base_name(&dir) } else { name };
+            found.push(Item {
+                usage: prefix.map(|p| {
+                    let used = &usage[format!("{p}{name}")];
+                    Usage { count: used["usageCount"].as_u64().unwrap_or(0), last: used["lastUsedAt"].as_u64().unwrap_or(0) }
+                }),
+                name,
+                detail,
+                path,
+                source: source.into(),
+                date: modified(&file).into(),
+                off,
+                note: if let Origin::Managed(note) = origin { note } else { "" },
+                ..Default::default()
+            });
+        }
+    };
+    scan(home.join(".claude/skills"), "Claude", false, Some(""), Origin::Own);
+    scan(home.join(".agents/skills"), "공용(.agents)", false, None, Origin::Own);
+    scan(home.join(".codex/skills"), "Codex", false, None, Origin::Own);
+    scan(home.join(".codex/skills/.system"), "Codex 기본", false, None, Origin::Managed("Codex가 설치하고 관리하는 스킬입니다."));
+    let synced = home.join(".claude/skills/synced");
+    for account in names_in(&synced) {
+        let note = "claude.ai 계정에서 가져온 스킬이라 여기서 지워도 다시 생길 수 있습니다. claude.ai 설정에서 꺼 주세요.";
+        scan(synced.join(account), "claude.ai 동기화", false, Some("anthropic-skills:"), Origin::Managed(note));
+    }
+    for plugin in plugins {
+        let root = Path::new(&plugin.path);
+        let declared = &json(root.join(".claude-plugin/plugin.json"))["skills"];
+        let declared = declared.as_array().cloned().unwrap_or_else(|| vec![declared.clone()]);
+        let folders: BTreeSet<&str> = declared.iter().filter_map(Value::as_str).chain(["skills"]).collect();
+        for folder in folders {
+            let note = "플러그인에 든 스킬이라 따로 지울 수 없습니다. 플러그인을 끄거나 제거해 주세요.";
+            let prefix = format!("{}:", plugin.name);
+            scan(root.join(folder), &format!("플러그인 {}", plugin.name), plugin.off, Some(&prefix), Origin::Managed(note));
+        }
+    }
+    for project in projects {
+        let root = Path::new(&project.path).join(".claude/skills");
+        scan(root, &format!("프로젝트 {}", project.name), false, Some(""), Origin::Managed("프로젝트 안에 든 스킬입니다."));
+    }
+    for item in &mut found {
+        // 연결된 스킬은 원본을 건드리지 않고 연결만 끊는다.
+        if let Some(paths) = links.remove(&item.path) {
+            item.actions.push(Action::new("연결 해제", Kind::Unlink { paths }));
+        } else if own.contains(&item.path) {
+            item.actions.push(Action::new("제거", Kind::Trash { path: PathBuf::from(&item.path) }));
+        }
+    }
+    found
+}
+
+fn plugins(home: &Path) -> Vec<Item> {
+    let enabled = &json(home.join(".claude/settings.json"))["enabledPlugins"];
+    let installed = json(home.join(".claude/plugins/installed_plugins.json"));
+    let mut items = vec![];
+    for (id, installs) in installed["plugins"].as_object().into_iter().flatten() {
+        for install in installs.as_array().into_iter().flatten().filter(|i| i["installPath"].is_string()) {
+            let path = string(&install["installPath"]);
+            let off = enabled[id] == false;
+            // 프로젝트 범위의 플러그인은 그 폴더에서 명령을 실행해야 한다.
+            let user = install["scope"] == "user";
+            let toggle = if off { ("켜기", "enable") } else { ("끄기", "disable") };
+            let actions = [
+                Action::run(toggle.0, "claude", &["plugin", toggle.1, "--scope", "user"], id),
+                Action::run("제거", "claude", &["plugin", "uninstall", "--keep-data", "--scope", "user"], id),
+            ];
+            items.push(Item {
+                name: id.split('@').next().unwrap_or_default().into(),
+                version: string(&install["version"]),
+                detail: string(&json(Path::new(&path).join(".claude-plugin/plugin.json"))["description"]),
+                source: "Claude 플러그인".into(),
+                date: install.get("lastUpdated").unwrap_or(&install["installedAt"]).clone(),
+                actions: actions.into_iter().flatten().filter(|_| user).collect(),
+                note: if user { "" } else { "특정 프로젝트에만 설치된 플러그인입니다. 그 프로젝트에서 제거해 주세요." },
+                off,
+                path,
+                ..Default::default()
+            });
+        }
+    }
+    items
+}
+
+/// MCP 설정에는 토큰이 들어 있을 수 있으므로 서버 이름만 읽는다.
+fn mcp(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
+    let mut items = vec![];
+    let mut add = |names: Vec<String>, source: String, off: bool| {
+        items.extend(names.into_iter().map(|name| Item { name, source: source.clone(), off, ..Default::default() }))
+    };
+    let claude = json(home.join(".claude.json"));
+    add(keys(&claude["mcpServers"]), "Claude".into(), false);
+    for (path, project) in claude["projects"].as_object().into_iter().flatten() {
+        add(keys(&project["mcpServers"]), format!("Claude 프로젝트 {}", base_name(Path::new(path))), false);
+    }
+    let codex: toml::Table = text(home.join(".codex/config.toml")).parse().unwrap_or_default();
+    let servers = codex.get("mcp_servers").and_then(|s| s.as_table());
+    add(servers.into_iter().flat_map(|s| s.keys().cloned()).collect(), "Codex".into(), false);
+    for plugin in plugins {
+        let root = Path::new(&plugin.path);
+        let file = json(root.join(".mcp.json"));
+        let mut names: BTreeSet<String> = keys(file.get("mcpServers").unwrap_or(&file)).into_iter().collect();
+        names.extend(keys(&json(root.join(".claude-plugin/plugin.json"))["mcpServers"]));
+        add(names.into_iter().collect(), format!("플러그인 {}", plugin.name), plugin.off);
+    }
+    for project in projects {
+        let file = json(Path::new(&project.path).join(".mcp.json"));
+        add(keys(&file["mcpServers"]), format!("프로젝트 {}", project.name), false);
+    }
+    items
+}
+
+// ---- 프로젝트
+
+const MANIFESTS: [(&str, &str); 10] = [
+    ("package.json", "JavaScript"),
+    ("Cargo.toml", "Rust"),
+    ("pyproject.toml", "Python"),
+    ("requirements.txt", "Python"),
+    ("go.mod", "Go"),
+    ("pom.xml", "Java"),
+    ("build.gradle", "Java/Kotlin"),
+    ("build.gradle.kts", "Java/Kotlin"),
+    ("pubspec.yaml", "Flutter"),
+    ("CMakeLists.txt", "C/C++"),
+];
+const SKIP: [&str; 15] = [
+    "node_modules", "AppData", "Library", "Applications", "venv", "__pycache__", "dist", "build", "target",
+    "$RECYCLE.BIN", "System Volume Information", "Windows", "Program Files", "Program Files (x86)", "ProgramData",
+];
+// shortcut: 시작 폴더에서 5단계까지만 찾는다. 더 깊은 프로젝트는 그 폴더를 인수로 넘긴다.
+const MAX_DEPTH: usize = 5;
+
+/// 프로젝트와, 그 안팎에서 찾은 다시 만들 수 있는 폴더(가상 환경, node_modules, target)
+fn projects<'a>(roots: impl Iterator<Item = &'a PathBuf>) -> (Vec<Item>, Vec<Item>) {
+    let (mut found, mut folders) = (vec![], vec![]);
+    for root in roots {
+        walk(&std::path::absolute(root).unwrap_or(root.clone()), 0, None, &mut found, &mut folders);
+    }
+    for items in [&mut found, &mut folders] {
+        let mut seen = HashSet::new();
+        items.retain(|p| seen.insert(p.path.clone()));
+    }
+    (found, folders)
+}
+
+fn walk(dir: &Path, depth: usize, inside: Option<&Path>, found: &mut Vec<Item>, folders: &mut Vec<Item>) {
+    let entries: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().collect();
+    let files: HashSet<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into()).collect();
+    // 서브모듈은 상위 프로젝트의 일부이므로 따로 세지 않는다.
+    let git = files.contains(".git") && !text(dir.join(".git")).replace('\\', "/").contains("/modules/");
+    let manifest = MANIFESTS.iter().any(|(f, _)| files.contains(*f));
+    let project = depth > 0 && (git || (manifest && inside.is_none()));
+    if project {
+        found.push(describe(dir, &files));
+    }
+    let inside = if project { Some(dir) } else { inside };
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // file_type은 정션을 따라가지 않으므로 순환하지 않는다.
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        if let Some(folder) = rebuildable(&entry.path(), &name, &files, inside.unwrap_or(dir)) {
+            folders.push(folder);
+        } else if !name.starts_with('.') && !SKIP.contains(&name.as_str()) {
+            walk(&entry.path(), depth + 1, inside, found, folders);
+        }
+    }
+}
+
+/// 지워도 프로젝트에서 다시 만들 수 있는 폴더인지 본다.
+fn rebuildable(path: &Path, name: &str, siblings: &HashSet<String>, project: &Path) -> Option<Item> {
+    let (source, version) = if path.join("pyvenv.cfg").is_file() {
+        let config = text(path.join("pyvenv.cfg"));
+        let version = config.lines().find(|l| l.starts_with("version")).and_then(version_in).unwrap_or_default();
+        ("가상 환경", format!("Python {version}"))
+    } else if name == "node_modules" && siblings.contains("package.json") {
+        ("의존성 폴더", String::new())
+    } else if name == "target" && siblings.contains("Cargo.toml") {
+        ("빌드 결과", String::new())
+    } else {
+        return None;
+    };
+    Some(Item {
+        name: path.strip_prefix(project.parent()?).ok()?.display().to_string().replace('\\', "/"),
+        version,
+        path: path.display().to_string(),
+        source: source.into(),
+        date: modified(path).into(),
+        actions: vec![Action::new("제거", Kind::Trash { path: path.to_path_buf() })],
+        ..Default::default()
+    })
+}
+
+/// 개발 도구가 내려받아 둔 파일. 도구의 기본 위치만 본다.
+pub fn caches(home: &Path) -> Vec<Item> {
+    let local = env::var_os("LOCALAPPDATA").map_or(home.join(".cache"), PathBuf::from);
+    let places = [
+        ("npm", local.join("npm-cache")),
+        ("pnpm", local.join("pnpm/store")),
+        ("Yarn", local.join("Yarn/Cache")),
+        ("Bun", home.join(".bun/install/cache")),
+        ("uv", local.join("uv/cache")),
+        ("pip", local.join("pip/Cache")),
+        ("Cargo", home.join(".cargo/registry")),
+        ("Go", local.join("go-build")),
+        ("Gradle", home.join(".gradle/caches")),
+        ("NuGet", home.join(".nuget/packages")),
+        ("Playwright 브라우저", local.join("ms-playwright")),
+    ];
+    let found = places.into_iter().filter(|(_, path)| path.is_dir() && !path.is_symlink());
+    found
+        .map(|(tool, path)| {
+            let path: PathBuf = path.components().collect();
+            Item {
+                name: format!("{tool} 캐시"),
+                path: path.display().to_string(),
+                source: "캐시".into(),
+                note: if ["pnpm", "Bun", "uv"].contains(&tool) {
+                    "설치된 폴더와 같은 파일을 함께 쓰는 도구라서, 제거해도 실제로 늘어나는 공간은 표시된 용량보다 작을 수 있습니다."
+                } else {
+                    ""
+                },
+                date: modified(&path).into(),
+                actions: vec![Action::new("제거", Kind::Trash { path })],
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+fn describe(path: &Path, files: &HashSet<String>) -> Item {
+    let mut kinds: Vec<&str> = MANIFESTS.iter().filter(|(f, _)| files.contains(*f)).map(|(_, kind)| *kind).collect();
+    kinds.dedup();
+    let mut git = files.contains(".git").then(|| path.join(".git"));
+    let mut worktree = false;
+    if let Some(file) = git.clone().filter(|g| g.is_file()) {
+        git = text(file).lines().find_map(|l| l.strip_prefix("gitdir:")).map(|target| path.join(target.trim()));
+        worktree = git.as_ref().is_some_and(|g| g.components().any(|c| c.as_os_str() == "worktrees"));
+    }
+    let source = match &git {
+        None => "Git 없음".into(),
+        Some(_) if worktree => "Git 작업 트리".into(),
+        Some(git) => match remote_label(&text(git.join("config"))) {
+            remote if remote.is_empty() => "Git (원격 없음)".into(),
+            remote => remote,
+        },
+    };
+    let mut detail = string(&json(path.join("package.json"))["description"]);
+    if detail.is_empty() {
+        let readme = files.iter().find(|f| ["readme", "readme.md", "readme.txt"].contains(&f.to_lowercase().as_str()));
+        detail = readme.map(|f| intro(&text(path.join(f)))).unwrap_or_default();
+    }
+    let git_times = git.iter().flat_map(|g| [modified(g.join("logs/HEAD")), modified(g.join("index"))]);
+    Item {
+        name: base_name(path),
+        version: kinds.join(", "),
+        detail,
+        path: path.display().to_string(),
+        source,
+        date: git_times.chain([modified(path)]).max().into(),
+        ..Default::default()
+    }
+}
+
+/// README에서 제목과 코드 블록을 뺀 첫 문장
+fn intro(readme: &str) -> String {
+    let mut code = false;
+    let line = readme.lines().map(str::trim).find(|l| {
+        let fence = l.starts_with("```");
+        code ^= fence;
+        !code && !fence && l.starts_with(char::is_alphanumeric)
+    });
+    line.unwrap_or_default().chars().take(300).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_projects_and_skips_dependencies() {
+        let root = env::temp_dir().join(format!("sift-test-{}", std::process::id()));
+        for dir in ["repo/.git", "repo/node_modules/dep/.git", "plain/node_modules", "plain/.venv", "empty/target", "repo/nested/.git", "repo/module", "repo/part", "tree", "plain/sub", "empty"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("tree/.git"), "gitdir: ../repo/.git/worktrees/tree").unwrap();
+        fs::write(root.join("repo/module/.git"), "gitdir: ../.git/modules/module").unwrap();
+        fs::write(root.join("repo/part/package.json"), "{}").unwrap();
+        fs::write(root.join("plain/package.json"), r#"{"description":"설명"}"#).unwrap();
+        fs::write(root.join("plain/sub/package.json"), "{}").unwrap();
+        fs::write(root.join("plain/.venv/pyvenv.cfg"), "home = x\nversion_info = 3.12.4\n").unwrap();
+        let (mut found, mut folders) = projects([root.clone()].iter());
+        fs::remove_dir_all(&root).unwrap();
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(found.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["nested", "plain", "repo", "tree"]);
+        folders.sort_by(|a, b| a.name.cmp(&b.name));
+        // package.json이나 Cargo.toml이 옆에 없는 node_modules와 target은 다시 만들 수 있다고 보지 않는다.
+        assert_eq!(folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["plain/.venv", "plain/node_modules"]);
+        assert_eq!(folders[0].version, "Python 3.12.4");
+        assert_eq!(found[1].detail, "설명");
+        assert_eq!(found[3].source, "Git 작업 트리");
+    }
+
+    #[test]
+    fn intro_skips_headings_and_code() {
+        assert_eq!(intro("# 제목\n```\nuv sync\n```\n\n첫 문장이다.\n"), "첫 문장이다.");
+    }
+
+    #[test]
+    fn size_leaves_out_apps_inside_another_app() {
+        let root = env::temp_dir().join(format!("sift-size-{}", std::process::id()));
+        fs::create_dir_all(root.join("Game")).unwrap();
+        fs::write(root.join("client"), "12345").unwrap();
+        fs::write(root.join("Game/data"), "123").unwrap();
+        let all = folder_size(&root, &HashSet::new());
+        let outer = folder_size(&root, &HashSet::from([lower(&root.join("Game"))]));
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!((all, outer), (Some(8), Some(5)));
+    }
+}
