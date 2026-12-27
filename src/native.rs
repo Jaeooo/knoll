@@ -262,13 +262,18 @@ fn services() -> Result<Vec<Value>> {
             EnumServicesStatusExW(manager, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_STATE_ALL, Some(bytes), &mut size, &mut count, None, None)
                 .map_err(|_| size)
         };
+        let mut complete = false;
         // 그사이 서비스가 늘 수 있어 여유를 두고 몇 번만 다시 읽는다.
         for _ in 0..4 {
             match read(&mut buffer) {
-                Ok(()) => break,
+                Ok(()) => {
+                    complete = true;
+                    break;
+                }
                 Err(more) => buffer = vec![0; buffer.len() + more as usize / 8 + 512],
             }
         }
+        let count = if complete { count } else { 0 };
         for service in std::slice::from_raw_parts(buffer.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>(), count as usize) {
             let name = service.lpServiceName.to_string().unwrap_or_default();
             let Ok(key) = LOCAL_MACHINE.open(format!(r"SYSTEM\CurrentControlSet\Services\{name}")) else { continue };

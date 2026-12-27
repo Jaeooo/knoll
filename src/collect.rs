@@ -3,6 +3,7 @@ use crate::parse::{frontmatter, install_date, name_version, plugin_details, remo
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -782,7 +783,9 @@ fn projects<'a>(roots: impl Iterator<Item = &'a PathBuf>) -> (Vec<Item>, Vec<Ite
                         thread::sleep(Duration::from_micros(200));
                         continue;
                     };
-                    let inner = walk(&folder, &mut projects, &mut folders);
+                    // 한 폴더에서 멈춰도 아래의 개수를 줄여야 다른 일꾼이 끝난다.
+                    let read = AssertUnwindSafe(|| walk(&folder, &mut projects, &mut folders));
+                    let inner = catch_unwind(read).unwrap_or_default();
                     let mut left = left.lock().unwrap_or_else(|e| e.into_inner());
                     left.0.extend(inner);
                     left.1 -= 1;
