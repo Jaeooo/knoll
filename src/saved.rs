@@ -1,10 +1,14 @@
 //! 마지막으로 읽은 목록. 창을 열면 먼저 보여 주고, 새로 읽은 목록이 오면 바꾼다.
+use crate::lang::tr;
 use crate::collect::Inventory;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::{fs, path::Path};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// 다른 버전이나 다른 언어로 남긴 목록을 가려내는 표시
+fn version() -> String {
+    format!("{} {}", env!("CARGO_PKG_VERSION"), tr("ko", "en"))
+}
 
 pub fn save(folder: &Path, inventory: &Inventory, sizes: &HashMap<String, u64>, plugins: &HashMap<String, (String, String)>) {
     let mut list = json!(inventory);
@@ -13,7 +17,7 @@ pub fn save(folder: &Path, inventory: &Inventory, sizes: &HashMap<String, u64>, 
         item["actions"] = json!([]);
     }
     list["warnings"] = json!([]);
-    let text = json!({ "version": VERSION, "list": list, "sizes": sizes, "plugins": plugins }).to_string();
+    let text = json!({ "version": version(), "list": list, "sizes": sizes, "plugins": plugins }).to_string();
     // 쓰다가 꺼져도 반쯤 쓴 파일이 남지 않게 이름을 바꿔 넣는다.
     let new = folder.join("list.new");
     let _ = fs::create_dir_all(folder);
@@ -25,7 +29,7 @@ pub fn save(folder: &Path, inventory: &Inventory, sizes: &HashMap<String, u64>, 
 pub fn load(folder: &Path) -> Option<Value> {
     let saved: Value = serde_json::from_slice(&fs::read(folder.join("list.json")).ok()?).ok()?;
     // 다른 버전이 남긴 목록은 모양이 다를 수 있다.
-    (saved["version"] == VERSION && saved["list"]["sections"].is_array()).then_some(saved)
+    (saved["version"] == version() && saved["list"]["sections"].is_array()).then_some(saved)
 }
 
 #[cfg(test)]

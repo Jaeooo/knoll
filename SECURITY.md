@@ -1,16 +1,18 @@
-# 보안
+# Security
 
-취약점은 공개 이슈에 적지 말고 GitHub의 **Security > Report a vulnerability**로 알려 준다.
+[한국어](SECURITY.ko.md)
 
-## 지키는 것
+Please do not describe a vulnerability in a public issue. Report it on GitHub under **Security > Report a vulnerability**.
 
-- Knoll 창과 수집기는 일반 권한으로만 실행한다. 관리자 권한은 사용자가 `SSD와 부팅 기록 켜기`를 누르고 Windows 승인 창에서 허용할 때 한 번 쓴다.
-- SYSTEM 권한의 예약 작업은 `C:\Program Files\Knoll`에 있는 스크립트 하나만 실행하고 결과도 그 폴더에만 쓴다. 일반 권한으로 바꿀 수 있는 파일은 읽지 않는다.
-- 화면은 실행 파일에 든 것만 띄우고 외부 주소로 이동하지 않는다. 화면은 동작의 번호나 정해진 이름만 보내며 경로와 명령은 Rust가 정한다.
-- Knoll이 쓰는 DLL과 `reg`, `powershell` 같은 Windows 명령은 System32에서만 읽는다. 실행 파일 옆에 놓인 같은 이름의 파일은 쓰지 않는다. WebView2는 자기 설치 폴더의 DLL을 쓴다.
-- Knoll의 코드는 네트워크로 아무것도 보내지 않는다. 화면을 그리는 WebView2는 업데이트 등을 위해 Microsoft에 접속할 수 있다. 제거 버튼이 실행하는 `npm` 같은 외부 도구는 스스로 네트워크를 쓸 수 있다.
-- 환경변수의 값(PATH 제외)과 명령의 인수는 보이거나 저장하지 않는다.
+## What Knoll protects
 
-## 막지 못하는 것
+- The Knoll window and the collector run with normal rights only. Administrator rights are used once, when you press `Turn on SSD and boot records` and approve the Windows prompt.
+- The scheduled task that runs as SYSTEM runs a single script in `C:\Program Files\Knoll` and writes results only to that folder. It does not read files that normal rights can change.
+- The interface shows only what is built into the executable and does not navigate to outside addresses. It sends only action numbers and fixed names; Rust decides paths and commands.
+- DLLs used by Knoll and Windows commands such as `reg` and `powershell` are loaded only from System32. Files of the same name placed next to the executable are not used. WebView2 uses the DLLs in its own install folder.
+- Knoll's own code sends nothing over the network. WebView2, which draws the interface, may contact Microsoft for updates and similar purposes. External tools that a remove button runs, such as `npm`, may use the network themselves.
+- Values of environment variables (except PATH) and command arguments are neither shown nor saved.
 
-같은 사용자 권한으로 이미 실행 중인 악성 프로그램은 Knoll의 수집기 파일과 기록을 바꿀 수 있다.
+## What Knoll cannot prevent
+
+Malware already running under the same user account can change the collector file and the history.

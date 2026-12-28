@@ -1,4 +1,5 @@
 //! 수집을 켜고 끄는 일. 끄면 켤 때 만든 것을 모두 되돌리고 모아 둔 기록만 남긴다.
+use crate::lang::{tr, trf};
 use super::store::folder;
 use crate::collect::{CHANGE, powershell_within, run, system32};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -11,7 +12,8 @@ use windows::core::HSTRING;
 
 const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const NAME: &str = "Knoll 성능 수집";
+// 언어를 바꿔도 같은 등록을 찾도록 번역하지 않는다.
+const NAME: &str = "Knoll collector";
 
 /// 로그인한 사용자 안에서 이름으로 찾는 신호. 만든 쪽이 살아 있는 동안만 있으므로 실행 중인지 확인하고 멈추게 하는 데 함께 쓴다.
 pub struct Signal(HANDLE);
@@ -57,7 +59,7 @@ pub fn is_on() -> bool {
 }
 
 fn collector() -> Result<PathBuf, String> {
-    Ok(folder().ok_or("사용자 폴더를 찾지 못했습니다.")?.join("knoll-collector.exe"))
+    Ok(folder().ok_or(tr("사용자 폴더를 찾지 못했습니다.", "Could not find the user folder."))?.join("knoll-collector.exe"))
 }
 
 /// 내려받은 파일을 옮기거나 지워도 계속 돌도록 사본을 만들어 실행한다.
@@ -65,17 +67,17 @@ pub fn turn_on() -> Result<(), String> {
     let (own, copy) = (env::current_exe().map_err(|e| e.to_string())?, collector()?);
     stop()?;
     let _ = fs::create_dir_all(copy.parent().unwrap_or(Path::new("")));
-    fs::copy(own, &copy).map_err(|e| format!("수집기를 복사하지 못했습니다. ({e})"))?;
+    fs::copy(own, &copy).map_err(|e| trf!("수집기를 복사하지 못했습니다. ({e})", "Could not copy the collector. ({e})"))?;
     let command = format!("\"{}\" --collect", copy.display());
-    run(system32("reg.exe"), &["add", RUN, "/v", NAME, "/t", "REG_SZ", "/d", &command, "/f"]).map_err(|_| "로그인할 때 실행되도록 등록하지 못했습니다.")?;
+    run(system32("reg.exe"), &["add", RUN, "/v", NAME, "/t", "REG_SZ", "/d", &command, "/f"]).map_err(|_| tr("로그인할 때 실행되도록 등록하지 못했습니다.", "Could not register the collector to start at sign-in."))?;
     // 작업 관리자에서 꺼 둔 적이 있으면 그 기록이 남아 실행을 막는다.
     let _ = run(system32("reg.exe"), &["delete", APPROVED, "/v", NAME, "/f"]);
     start(&copy)
 }
 
 fn start(copy: &Path) -> Result<(), String> {
-    std::process::Command::new(copy).arg("--collect").current_dir(copy.parent().unwrap_or(copy)).spawn().map_err(|e| format!("수집기를 실행하지 못했습니다. ({e})"))?;
-    wait_until(is_on).then_some(()).ok_or("수집기가 시작되지 않았습니다.".into())
+    std::process::Command::new(copy).arg("--collect").current_dir(copy.parent().unwrap_or(copy)).spawn().map_err(|e| trf!("수집기를 실행하지 못했습니다. ({e})", "Could not start the collector. ({e})"))?;
+    wait_until(is_on).then_some(()).ok_or(tr("수집기가 시작되지 않았습니다.", "The collector did not start.").into())
 }
 
 pub fn turn_off() -> Result<(), String> {
@@ -85,11 +87,11 @@ pub fn turn_off() -> Result<(), String> {
         let _ = run(system32("reg.exe"), &["delete", key, "/v", NAME, "/f"]);
     }
     if run(system32("reg.exe"), &["query", RUN, "/v", NAME]).is_ok() {
-        return Err("자동 실행 등록을 지우지 못했습니다.".into());
+        return Err(tr("자동 실행 등록을 지우지 못했습니다.", "Could not remove the startup entry.").into());
     }
     let copy = collector()?;
     // 신호가 사라진 뒤에도 프로세스가 끝날 때까지 잠깐 파일이 잠겨 있다.
-    wait_until(|| !copy.exists() || fs::remove_file(&copy).is_ok()).then_some(()).ok_or("수집기 파일을 지우지 못했습니다.".into())
+    wait_until(|| !copy.exists() || fs::remove_file(&copy).is_ok()).then_some(()).ok_or(tr("수집기 파일을 지우지 못했습니다.", "Could not delete the collector file.").into())
 }
 
 fn stop() -> Result<(), String> {
@@ -97,7 +99,7 @@ fn stop() -> Result<(), String> {
         // SAFETY: 방금 연 핸들이다.
         let _ = unsafe { SetEvent(signal.0) };
     }
-    wait_until(|| !is_on()).then_some(()).ok_or("수집기가 멈추지 않았습니다.".into())
+    wait_until(|| !is_on()).then_some(()).ok_or(tr("수집기가 멈추지 않았습니다.", "The collector did not stop.").into())
 }
 
 /// 새 버전의 Knoll을 열면 돌고 있는 수집기도 바꾼다.
@@ -168,8 +170,8 @@ pub fn admin(on: bool) -> Result<(), String> {
     );
     match powershell_within(CHANGE, &outer)?.as_i64() {
         Some(0) if admin_is_on() == on => Ok(()),
-        Some(-1) => Err("관리자 승인을 받지 못해 아무것도 바꾸지 않았습니다.".into()),
-        _ => Err("관리자 권한으로 설정하지 못했습니다.".into()),
+        Some(-1) => Err(tr("관리자 승인을 받지 못해 아무것도 바꾸지 않았습니다.", "Administrator approval was not given, so nothing was changed.").into()),
+        _ => Err(tr("관리자 권한으로 설정하지 못했습니다.", "The administrator setup failed.").into()),
     }
 }
 

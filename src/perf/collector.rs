@@ -1,7 +1,8 @@
 //! 창 없이 도는 수집기. 1분마다 상태를 적고, 하루 한 번 쉬는 시간에 속도를 재고, 나빠지면 알린다.
+use crate::lang::{tr, trf};
 use super::bench::{self, PLAN};
 use super::sample::{CPU, Counters, Processes, busiest};
-use super::store::{Store, folder, now};
+use super::store::{pick, Store, folder, now};
 use super::switch::{Signal, hardware_file};
 use crate::collect::{caches, folder_size, powershell, string};
 use serde_json::Value;
@@ -71,11 +72,11 @@ pub fn run(interval: Duration) {
 
 /// 속도를 재서 저장한다. 다른 곳에서 재고 있거나 멈췄으면 까닭을 돌려준다.
 pub fn measure(store: &Store, folder: &Path, stop: &(dyn Fn() -> bool + Sync)) -> Result<(), String> {
-    let _measuring = Signal::create(super::BENCH).ok_or("이미 측정하고 있습니다.")?;
-    let mut counters = Counters::new().ok_or("Windows 성능 카운터를 읽지 못했습니다.")?;
+    let _measuring = Signal::create(super::BENCH).ok_or(tr("이미 측정하고 있습니다.", "A measurement is already running."))?;
+    let mut counters = Counters::new().ok_or(tr("Windows 성능 카운터를 읽지 못했습니다.", "Could not read Windows performance counters."))?;
     thread::sleep(Duration::from_secs(3));
     let load = counters.read()[CPU].unwrap_or(100.0);
-    let score = bench::run(&PLAN, folder, stop).ok_or("측정을 멈췄습니다.")?;
+    let score = bench::run(&PLAN, folder, stop).ok_or(tr("측정을 멈췄습니다.", "The measurement was stopped."))?;
     store.add_bench(load, &score).map_err(|e| e.to_string())
 }
 
@@ -126,7 +127,7 @@ fn history(folder: &Path) {
         }
         let _ = store.snapshot("driver", &versions(&found["drivers"]));
         let _ = store.snapshot("app", &versions(&crate::native::apps()["desktop"]));
-        let state = |v: &Value| if v["state"].as_u64().unwrap_or(2) % 2 == 1 { "꺼짐" } else { "켜짐" };
+        let state = |v: &Value| if v["state"].as_u64().unwrap_or(2) % 2 == 1 { "off" } else { "on" };
         let startup = crate::native::system()["startup"].as_array().into_iter().flatten().map(|v| (string(&v["name"]), state(v).into())).collect();
         let _ = store.snapshot("startup", &startup);
         for cache in caches(&env::home_dir().unwrap_or_default()) {
@@ -172,7 +173,7 @@ fn alert(store: &Store) {
         let key = format!("alert:{}", metric.id);
         match (verdict.state, store.meta(&key)) {
             ("bad", None) => {
-                worse.push(metric.label);
+                worse.push(pick(metric.label));
                 let _ = store.set_meta(&key, Some(now()));
             }
             ("good", Some(_)) => drop(store.set_meta(&key, None)),
@@ -180,8 +181,8 @@ fn alert(store: &Store) {
         }
     }
     if !worse.is_empty() {
-        let text = format!("평소보다 나빠진 항목: {}. Knoll의 성능 화면에서 그 무렵 바뀐 것을 볼 수 있습니다.", worse.join(", "));
-        thread::spawn(move || notify("PC 성능이 나빠졌습니다", &text));
+        let text = trf!("평소보다 나빠진 항목: {}. Knoll의 성능 화면에서 그 무렵 바뀐 것을 볼 수 있습니다.", "Worse than usual: {}. Open Performance in Knoll to see what changed around then.", worse.join(", "));
+        thread::spawn(move || notify(tr("PC 성능이 나빠졌습니다", "Your PC has slowed down"), &text));
     }
 }
 

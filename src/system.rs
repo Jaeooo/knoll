@@ -1,4 +1,5 @@
 //! 자동 실행, 열린 포트, 환경변수. Windows에서만 읽는다.
+use crate::lang::{tr, trf};
 use crate::actions::{Action, Kind};
 use crate::collect::{Item, string};
 use serde_json::Value;
@@ -29,9 +30,9 @@ pub fn system() -> Result<System, String> {
         let state = value["state"].as_u64().unwrap_or(2) as u8;
         let off = is_off(state);
         let mine = value["mine"] == true;
-        let mut entry = Item { off, ..item(&value, "시작 프로그램") };
+        let mut entry = Item { off, ..item(&value, tr("시작 프로그램", "Startup program")) };
         entry.actions.extend(mine.then(|| toggle_startup(&string(&value["list"]), &entry.name, state)).flatten());
-        entry.note = if mine { "" } else { "모든 사용자에게 적용되어 관리자 권한이 필요합니다. 작업 관리자의 시작 앱에서 켜고 끌 수 있습니다." };
+        entry.note = if mine { "" } else { tr("모든 사용자에게 적용되어 관리자 권한이 필요합니다. 작업 관리자의 시작 앱에서 켜고 끌 수 있습니다.", "This applies to all users and needs administrator rights. Change it under Startup apps in Task Manager.") };
         entry.name = entry.name.trim_end_matches(".lnk").into();
         // 등록된 이름은 "Talk"처럼 알아보기 어려울 때가 많아 프로그램이 밝힌 이름을 앞에 둔다.
         if !entry.detail.is_empty() {
@@ -44,23 +45,23 @@ pub fn system() -> Result<System, String> {
     }
     startup.extend(list("storeStartup").iter().map(|value| Item {
         off: value["on"] == false,
-        note: "Windows 설정의 앱 > 시작 프로그램에서 켜고 끌 수 있습니다.",
-        ..item(value, "Store 앱")
+        note: tr("Windows 설정의 앱 > 시작 프로그램에서 켜고 끌 수 있습니다.", "Change this in Windows Settings under Apps > Startup."),
+        ..item(value, tr("Store 앱", "Store app"))
     }));
     for value in list("tasks") {
         let off = value["on"] == false;
         let mine = value["mine"] == true;
-        let mut entry = Item { off, version: triggers(&value["triggers"]), ..item(&value, "예약 작업") };
+        let mut entry = Item { off, version: triggers(&value["triggers"]), ..item(&value, tr("예약 작업", "Scheduled task")) };
         entry.actions.extend(mine.then(|| toggle_task(&string(&value["id"]), off)).flatten());
         // 사용자별로 만든 작업의 이름 끝에는 긴 계정 번호가 붙는다.
         entry.name = entry.name.split("-S-1-").next().unwrap_or_default().into();
-        entry.note = if mine { "" } else { "관리자 권한으로 만든 작업입니다. Windows의 작업 스케줄러에서 켜고 끌 수 있습니다." };
+        entry.note = if mine { "" } else { tr("관리자 권한으로 만든 작업입니다. Windows의 작업 스케줄러에서 켜고 끌 수 있습니다.", "This task was created with administrator rights. Change it in Windows Task Scheduler.") };
         startup.push(entry);
     }
     startup.extend(list("services").iter().map(|value| Item {
-        version: if value["running"] == true { "실행 중" } else { "멈춤" }.into(),
-        note: "서비스를 바꾸려면 관리자 권한이 필요하고 다른 프로그램이 멈출 수 있어 조회만 합니다.",
-        ..item(value, "서비스")
+        version: if value["running"] == true { tr("실행 중", "Running") } else { tr("멈춤", "Stopped") }.into(),
+        note: tr("서비스를 바꾸려면 관리자 권한이 필요하고 다른 프로그램이 멈출 수 있어 조회만 합니다.", "Changing a service needs administrator rights and can break other programs, so it is view only."),
+        ..item(value, tr("서비스", "Service"))
     }));
 
     let mut ports: Vec<Item> = list("ports")
@@ -69,31 +70,31 @@ pub fn system() -> Result<System, String> {
             let open = value["open"] == true;
             let numbers: Vec<String> = value["ports"].as_array().into_iter().flatten().map(Value::to_string).collect();
             let script = string(&value["script"]);
-            let base = item(value, if open { "다른 기기에서도 접속 가능" } else { "이 PC에서만 접속" });
+            let base = item(value, if open { tr("다른 기기에서도 접속 가능", "Open to other devices") } else { tr("이 PC에서만 접속", "This PC only") });
             Item {
                 version: numbers.join(", "),
                 detail: if script.is_empty() { base.detail.clone() } else { script },
                 date: value["started"].clone(),
-                note: if open { "모든 네트워크의 접속을 기다리는 포트가 있습니다. 실제 접속은 방화벽이 막고 있을 수 있습니다." } else { "" },
+                note: if open { tr("모든 네트워크의 접속을 기다리는 포트가 있습니다. 실제 접속은 방화벽이 막고 있을 수 있습니다.", "At least one port accepts connections from any network. Your firewall may still block them.") } else { "" },
                 ..base
             }
         })
         .collect();
-    ports.sort_by_key(|p| p.source.starts_with("이 PC"));
+    ports.sort_by_key(|p| p.source.starts_with(tr("이 PC", "This PC")));
 
-    let scope = |value: &Value| if value["scope"] == "user" { "사용자" } else { "시스템" };
+    let scope = |value: &Value| if value["scope"] == "user" { tr("사용자", "User") } else { tr("시스템", "System") };
     let mut seen = HashSet::new();
     let folders = list("folders").into_iter().map(|value| {
         let path = string(&value["path"]);
         let repeated = !seen.insert(path.trim_end_matches('\\').to_lowercase());
-        let state = if !Path::new(&path).is_dir() { "없는 폴더" } else if repeated { "중복" } else { "" };
+        let state = if !Path::new(&path).is_dir() { tr("없는 폴더", "Missing folder") } else if repeated { tr("중복", "Duplicate") } else { "" };
         Item { name: path.clone(), version: state.into(), source: format!("PATH ({})", scope(&value)), path, ..Default::default() }
     });
     let mut env: Vec<Item> = folders.collect();
     env.extend(list("variables").iter().map(|value| Item {
         name: string(&value["name"]),
-        source: format!("{} 변수", scope(value)),
-        note: "값에는 API 키 같은 비밀이 들어 있을 수 있어 읽지 않습니다.",
+        source: trf!("{} 변수", "{} variable", scope(value)),
+        note: tr("값에는 API 키 같은 비밀이 들어 있을 수 있어 읽지 않습니다.", "Values can hold secrets such as API keys, so Knoll does not read them."),
         ..Default::default()
     }));
     Ok(System { startup, ports, env })
@@ -119,7 +120,7 @@ fn toggle_task(id: &str, off: bool) -> Option<Action> {
 fn windows_action(off: bool, program: &'static str, name: &str, args: Vec<&str>) -> Option<Action> {
     let safe = !name.is_empty() && !name.starts_with(['/', '-']) && !name.contains(|c: char| c == '"' || c.is_control());
     let args = args.into_iter().map(String::from).collect();
-    safe.then(|| Action::new(if off { "켜기" } else { "끄기" }, Kind::Run { program, args }))
+    safe.then(|| Action::new(if off { tr("켜기", "Turn on") } else { tr("끄기", "Turn off") }, Kind::Run { program, args }))
 }
 
 fn triggers(value: &Value) -> String {
@@ -129,17 +130,17 @@ fn triggers(value: &Value) -> String {
         .flatten()
         .filter_map(Value::as_str)
         .map(|t| match t {
-            "logon" => "로그인할 때",
-            "boot" => "부팅할 때",
-            "session" => "잠금이 바뀔 때",
-            "daily" => "매일",
-            "weekly" => "매주",
-            "time" => "정한 시각",
-            _ => "그 밖의 조건",
+            "logon" => tr("로그인할 때", "At sign-in"),
+            "boot" => tr("부팅할 때", "At startup"),
+            "session" => tr("잠금이 바뀔 때", "On lock or unlock"),
+            "daily" => tr("매일", "Daily"),
+            "weekly" => tr("매주", "Weekly"),
+            "time" => tr("정한 시각", "At a set time"),
+            _ => tr("그 밖의 조건", "Other trigger"),
         })
         .collect();
     names.dedup();
-    if names.is_empty() { "직접 실행".into() } else { names.join(", ") }
+    if names.is_empty() { tr("직접 실행", "Run manually").into() } else { names.join(", ") }
 }
 
 #[cfg(test)]

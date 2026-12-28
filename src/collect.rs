@@ -1,3 +1,4 @@
+use crate::lang::{tr, trf};
 use crate::actions::{Action, Kind};
 use crate::parse::{frontmatter, install_date, name_version, plugin_details, remote_label, version_in};
 use serde::Serialize;
@@ -79,22 +80,22 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
     let mut warnings: Vec<String> = extra_roots
         .iter()
         .filter(|r| !r.is_dir())
-        .map(|r| format!("폴더를 찾을 수 없음: {}", r.display()))
+        .map(|r| trf!("폴더를 찾을 수 없음: {}", "Folder not found: {}", r.display()))
         .collect();
     #[cfg(windows)]
     let system = thread::spawn(crate::system::system);
     let (apps, packages, runtimes, (projects, folders)) = thread::scope(|s| {
-        let apps = s.spawn(|| apps().unwrap_or_else(|e| Found { warnings: vec![format!("앱: {e}")], ..Default::default() }));
+        let apps = s.spawn(|| apps().unwrap_or_else(|e| Found { warnings: vec![trf!("앱: {e}", "Apps: {e}")], ..Default::default() }));
         let packages = s.spawn(|| packages(&home));
         let runtimes = s.spawn(|| runtimes(&home));
         let projects = projects(std::iter::once(&home).chain(extra_roots));
-        (joined(apps.join(), "앱", &mut warnings), joined(packages.join(), "CLI 패키지", &mut warnings), joined(runtimes.join(), "런타임", &mut warnings), projects)
+        (joined(apps.join(), tr("앱", "Apps"), &mut warnings), joined(packages.join(), tr("CLI 패키지", "CLI packages"), &mut warnings), joined(runtimes.join(), tr("런타임", "Runtime"), &mut warnings), projects)
     });
     warnings.extend(apps.warnings);
     warnings.extend(packages.warnings);
     #[cfg(windows)]
-    let system = system.join().unwrap_or_else(|_| Err("읽는 중에 오류가 났습니다. 자세한 내용은 knoll.log에 있습니다.".into())).unwrap_or_else(|e| {
-        warnings.push(format!("자동 실행, 포트, 환경변수: {e}"));
+    let system = system.join().unwrap_or_else(|_| Err(tr("읽는 중에 오류가 났습니다. 자세한 내용은 knoll.log에 있습니다.", "Something went wrong while reading. See knoll.log for details.").into())).unwrap_or_else(|e| {
+        warnings.push(trf!("자동 실행, 포트, 환경변수: {e}", "Startup, ports, environment variables: {e}"));
         Default::default()
     });
     let dev = apps.dev.into_iter().chain(runtimes).chain(vscode_extensions(&home)).chain(folders).chain(caches(&home)).collect();
@@ -105,28 +106,28 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
     let mut inventory = Inventory {
         host: env::var("COMPUTERNAME").or_else(|_| run("hostname", &[]).map(|h| h.trim().into())).unwrap_or_default(),
         sections: vec![
-            section("apps", "앱", apps.items),
-            section("packages", "CLI 패키지", packages.items),
-            section("dev", "개발 환경", dev),
-            section("skills", "스킬", skills),
-            section("plugins", "플러그인", plugins),
-            section("mcp", "MCP 서버", mcp),
-            section("projects", "프로젝트", projects),
+            section("apps", tr("앱", "Apps"), apps.items),
+            section("packages", tr("CLI 패키지", "CLI packages"), packages.items),
+            section("dev", tr("개발 환경", "Dev environment"), dev),
+            section("skills", tr("스킬", "Skills"), skills),
+            section("plugins", tr("플러그인", "Plugins"), plugins),
+            section("mcp", tr("MCP 서버", "MCP servers"), mcp),
+            section("projects", tr("프로젝트", "Projects"), projects),
             #[cfg(windows)]
-            section("startup", "자동 실행", system.startup),
+            section("startup", tr("자동 실행", "Startup"), system.startup),
             #[cfg(windows)]
-            section("ports", "열린 포트", system.ports),
+            section("ports", tr("열린 포트", "Open ports"), system.ports),
             #[cfg(windows)]
-            section("env", "환경변수", system.env),
+            section("env", tr("환경변수", "Environment variables"), system.env),
             // 기록은 화면을 열 때 읽는다.
             #[cfg(windows)]
-            section("perf", "성능", vec![]),
+            section("perf", tr("성능", "Performance"), vec![]),
         ],
         warnings,
     };
     // 기록이 커서 사용량 화면을 열 때 읽는다.
     if crate::usage::available(&home) {
-        inventory.sections.push(section("usage", "사용량", vec![]));
+        inventory.sections.push(section("usage", tr("사용량", "Usage"), vec![]));
     }
     inventory
 }
@@ -187,7 +188,7 @@ pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &
         }
         let error = String::from_utf8_lossy(&output.stderr);
         let error = if error.trim().is_empty() { String::from_utf8_lossy(&output.stdout) } else { error };
-        Err(error.lines().find(|l| !l.trim().is_empty()).unwrap_or("명령 실패").into())
+        Err(error.lines().find(|l| !l.trim().is_empty()).unwrap_or(tr("명령 실패", "The command failed")).into())
     })
 }
 
@@ -201,14 +202,14 @@ fn finish(mut command: Command, limit: Duration) -> Result<Output, String> {
     receive.recv_timeout(limit).map_err(|_| {
         #[cfg(windows)]
         job.iter().for_each(crate::job::Job::kill);
-        "응답 시간 초과"
+        tr("응답 시간 초과", "Timed out")
     })?.map_err(|e| e.to_string())
 }
 
 /// 한 분류를 읽다가 멈춰도 나머지는 보이도록 빈 값과 경고로 바꾼다.
 fn joined<T: Default>(result: thread::Result<T>, what: &str, warnings: &mut Vec<String>) -> T {
     result.unwrap_or_else(|_| {
-        warnings.push(format!("{what}: 읽는 중에 오류가 났습니다. 자세한 내용은 knoll.log에 있습니다."));
+        warnings.push(trf!("{what}: 읽는 중에 오류가 났습니다. 자세한 내용은 knoll.log에 있습니다.", "{what}: something went wrong while reading. See knoll.log for details."));
         T::default()
     })
 }
@@ -272,7 +273,7 @@ fn apps() -> Result<Found, String> {
     let icons = crate::icons::Icons::new();
     let mut seen = HashSet::new();
     let mut items = vec![];
-    for (key, source) in [("desktop", "Windows 앱"), ("store", "Store 앱")] {
+    for (key, source) in [("desktop", tr("Windows 앱", "Windows app")), ("store", tr("Store 앱", "Store app"))] {
         for app in found[key].as_array().into_iter().flatten() {
             let (name, version) = (string(&app["name"]), string(&app["version"]));
             if seen.insert((name.clone(), version.clone())) {
@@ -297,7 +298,7 @@ fn apps() -> Result<Found, String> {
     let mut dev = vec![];
     let wsl_version = string(&found["wslVersion"]);
     if !wsl_version.is_empty() {
-        dev.push(Item { name: "WSL".into(), version: wsl_version, detail: "Linux용 Windows 하위 시스템".into(), source: "WSL".into(), ..Default::default() });
+        dev.push(Item { name: "WSL".into(), version: wsl_version, detail: tr("Linux용 Windows 하위 시스템", "Windows Subsystem for Linux").into(), source: "WSL".into(), ..Default::default() });
     }
     dev.extend(found["wsl"].as_array().into_iter().flatten().map(|distro| {
         let path = string(&distro["path"]).replace(r"\\?\", "");
@@ -305,16 +306,16 @@ fn apps() -> Result<Found, String> {
         Item {
             name: string(&distro["name"]),
             version: string(&distro["generation"]),
-            detail: "Linux 배포판".into(),
+            detail: tr("Linux 배포판", "Linux distribution").into(),
             source: "WSL".into(),
             size: fs::metadata(&disk).ok().map(|m| m.len()),
             date: modified(&disk).into(),
-            note: "제거하면 배포판 안의 파일이 모두 사라지므로 여기서는 지우지 않습니다.",
+            note: tr("제거하면 배포판 안의 파일이 모두 사라지므로 여기서는 지우지 않습니다.", "Removing a distribution deletes every file inside it, so Knoll does not offer it here."),
             path,
             ..Default::default()
         }
     }));
-    Ok(Found { items, dev, warnings: if error.is_empty() { vec![] } else { vec![format!("Store 앱: {error}")] } })
+    Ok(Found { items, dev, warnings: if error.is_empty() { vec![] } else { vec![trf!("Store 앱: {error}", "Store apps: {error}")] } })
 }
 
 #[cfg(target_os = "macos")]
@@ -327,7 +328,7 @@ fn apps() -> Result<Found, String> {
         (path.starts_with("/Applications/") || Path::new(&path).starts_with(&own)).then(|| Item {
             name: string(&app["_name"]),
             version: string(&app["version"]),
-            source: "Mac 앱".into(),
+            source: tr("Mac 앱", "Mac app").into(),
             date: app["lastModified"].clone(),
             path,
             ..Default::default()
@@ -338,7 +339,7 @@ fn apps() -> Result<Found, String> {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn apps() -> Result<Found, String> {
-    Err("이 운영체제의 앱 목록은 아직 지원하지 않습니다.".into())
+    Err(tr("이 운영체제의 앱 목록은 아직 지원하지 않습니다.", "Listing apps is not supported on this system yet.").into())
 }
 
 // ---- CLI 패키지
@@ -356,7 +357,7 @@ fn packages(home: &Path) -> Found {
             let found = output.lines().filter_map(name_version);
             found
                 .map(|(name, version)| Item {
-                    actions: remove.and_then(|(program, args)| Action::run("제거", program, args, &name)).into_iter().collect(),
+                    actions: remove.and_then(|(program, args)| Action::run(tr("제거", "Remove"), program, args, &name)).into_iter().collect(),
                     name,
                     version,
                     source: source.into(),
@@ -373,20 +374,20 @@ fn packages(home: &Path) -> Found {
         let cargo = s.spawn(|| tool("cargo", &["install", "--list"]));
         let brew = s.spawn(|| tool("brew", &["list", "--formula", "--versions"]));
         let choco = s.spawn(|| tool("choco", &["list", "--limit-output"]));
-        add("npm", npm.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &|root| npm_packages(Path::new(root.trim())));
-        add("pnpm", pnpm.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &pnpm_packages);
-        add("uv", uv.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("uv", Some(("uv", &["tool", "uninstall"]))));
-        add("pipx", pipx.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("pipx", Some(("pipx", &["uninstall"]))));
-        add("cargo", cargo.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("cargo", Some(("cargo", &["uninstall"]))));
-        add("brew", brew.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("Homebrew", Some(("brew", &["uninstall"]))));
-        add("choco", choco.join().unwrap_or_else(|_| Some(Err("읽는 중에 오류가 났습니다.".into()))), &simple("Chocolatey", None));
+        add("npm", npm.join().unwrap_or_else(|_| Some(Err(tr("읽는 중에 오류가 났습니다.", "Something went wrong while reading.").into()))), &|root| npm_packages(Path::new(root.trim())));
+        add("pnpm", pnpm.join().unwrap_or_else(|_| Some(Err(tr("읽는 중에 오류가 났습니다.", "Something went wrong while reading.").into()))), &pnpm_packages);
+        add("uv", uv.join().unwrap_or_else(|_| Some(Err(tr("읽는 중에 오류가 났습니다.", "Something went wrong while reading.").into()))), &simple("uv", Some(("uv", &["tool", "uninstall"]))));
+        add("pipx", pipx.join().unwrap_or_else(|_| Some(Err(tr("읽는 중에 오류가 났습니다.", "Something went wrong while reading.").into()))), &simple("pipx", Some(("pipx", &["uninstall"]))));
+        add("cargo", cargo.join().unwrap_or_else(|_| Some(Err(tr("읽는 중에 오류가 났습니다.", "Something went wrong while reading.").into()))), &simple("cargo", Some(("cargo", &["uninstall"]))));
+        add("brew", brew.join().unwrap_or_else(|_| Some(Err(tr("읽는 중에 오류가 났습니다.", "Something went wrong while reading.").into()))), &simple("Homebrew", Some(("brew", &["uninstall"]))));
+        add("choco", choco.join().unwrap_or_else(|_| Some(Err(tr("읽는 중에 오류가 났습니다.", "Something went wrong while reading.").into()))), &simple("Chocolatey", None));
     });
     if let Some(bun) = json(home.join(".bun/install/global/package.json"))["dependencies"].as_object() {
         items.extend(bun.iter().map(|(name, version)| Item {
             name: name.clone(),
             version: string(version),
             source: "bun".into(),
-            actions: Action::run("제거", "bun", &["remove", "-g"], name).into_iter().collect(),
+            actions: Action::run(tr("제거", "Remove"), "bun", &["remove", "-g"], name).into_iter().collect(),
             ..Default::default()
         }));
     }
@@ -395,7 +396,7 @@ fn packages(home: &Path) -> Found {
         version: string(&json(scoop.join(&name).join("current/manifest.json"))["version"]),
         path: scoop.join(&name).display().to_string(),
         source: "Scoop".into(),
-        actions: Action::run("제거", "scoop", &["uninstall"], &name).filter(|_| name != "scoop").into_iter().collect(),
+        actions: Action::run(tr("제거", "Remove"), "scoop", &["uninstall"], &name).filter(|_| name != "scoop").into_iter().collect(),
         name,
         ..Default::default()
     }));
@@ -419,7 +420,7 @@ fn npm_packages(root: &Path) -> Vec<Item> {
         path: path.display().to_string(),
         source: "npm".into(),
         // npm과 corepack은 Node에 딸려 온다.
-        actions: Action::run("제거", "npm", &["uninstall", "-g"], package["name"].as_str().unwrap_or_default())
+        actions: Action::run(tr("제거", "Remove"), "npm", &["uninstall", "-g"], package["name"].as_str().unwrap_or_default())
             .filter(|_| !["npm", "corepack"].contains(&package["name"].as_str().unwrap_or_default()))
             .into_iter()
             .collect(),
@@ -438,7 +439,7 @@ fn pnpm_packages(output: &str) -> Vec<Item> {
             version: string(&d["version"]),
             path: string(&d["path"]),
             source: "pnpm".into(),
-            actions: Action::run("제거", "pnpm", &["remove", "-g"], name).into_iter().collect(),
+            actions: Action::run(tr("제거", "Remove"), "pnpm", &["remove", "-g"], name).into_iter().collect(),
             ..Default::default()
         })
         .collect()
@@ -458,16 +459,16 @@ fn runtimes(home: &Path) -> Vec<Item> {
         ("PHP", "php", &["--version"]),
         ("Java", "java", &["--version"]),
     ];
-    let runtime = |name: String, version, detail: &str, path| Item { name, version, detail: detail.into(), path, source: "런타임".into(), ..Default::default() };
+    let runtime = |name: String, version, detail: &str, path| Item { name, version, detail: detail.into(), path, source: tr("런타임", "Runtime").into(), ..Default::default() };
     let mut items: Vec<Item> = thread::scope(|s| {
         let running = commands.map(|(name, program, args)| (name, s.spawn(move || tool(program, args))));
         // Windows의 python은 Store로 보내는 빈 껍데기일 수 있다. 버전을 답하지 못하면 없는 것으로 본다.
         let answered = running.into_iter().filter_map(|(name, output)| Some((name, version_in(&output.join().ok()??.ok()?)?)));
-        answered.map(|(name, version)| runtime(name.into(), version, "명령줄에서 쓰는 버전", String::new())).collect()
+        answered.map(|(name, version)| runtime(name.into(), version, tr("명령줄에서 쓰는 버전", "Version used on the command line"), String::new())).collect()
     });
     let uv = env::var_os("APPDATA").map_or(home.join(".local/share"), PathBuf::from).join("uv/python");
     let rust = env::var_os("RUSTUP_HOME").map_or(home.join(".rustup"), PathBuf::from).join("toolchains");
-    for (root, label, detail) in [(uv, "Python", "uv로 설치"), (rust, "Rust", "rustup 툴체인")] {
+    for (root, label, detail) in [(uv, "Python", tr("uv로 설치", "Installed by uv")), (rust, "Rust", tr("rustup 툴체인", "rustup toolchain"))] {
         for folder in names_in(&root).into_iter().map(|n| root.join(n)).filter(|p| p.is_dir() && !p.is_symlink()) {
             let name = base_name(&folder);
             if name.starts_with('.') {
@@ -493,9 +494,9 @@ fn vscode_extensions(home: &Path) -> Vec<Item> {
             version: string(&e["version"]),
             detail: package["description"].as_str().filter(|d| !d.starts_with('%')).unwrap_or(id).into(),
             path: path.display().to_string(),
-            source: "VS Code 확장".into(),
+            source: tr("VS Code 확장", "VS Code extension").into(),
             date: e["metadata"]["installedTimestamp"].clone(),
-            actions: Action::run("제거", "code", &["--uninstall-extension"], id).into_iter().collect(),
+            actions: Action::run(tr("제거", "Remove"), "code", &["--uninstall-extension"], id).into_iter().collect(),
             ..Default::default()
         })
     });
@@ -645,13 +646,13 @@ fn skills(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
         }
     };
     scan(home.join(".claude/skills"), "Claude", false, Some(""), Origin::Own);
-    scan(home.join(".agents/skills"), "공용(.agents)", false, None, Origin::Own);
+    scan(home.join(".agents/skills"), tr("공용(.agents)", "Shared (.agents)"), false, None, Origin::Own);
     scan(home.join(".codex/skills"), "Codex", false, None, Origin::Own);
-    scan(home.join(".codex/skills/.system"), "Codex 기본", false, None, Origin::Managed("Codex가 설치하고 관리하는 스킬입니다."));
+    scan(home.join(".codex/skills/.system"), tr("Codex 기본", "Built into Codex"), false, None, Origin::Managed(tr("Codex가 설치하고 관리하는 스킬입니다.", "Codex installs and manages this skill.")));
     let synced = home.join(".claude/skills/synced");
     for account in names_in(&synced) {
-        let note = "claude.ai 계정에서 가져온 스킬이라 여기서 지워도 다시 생길 수 있습니다. claude.ai 설정에서 꺼 주세요.";
-        scan(synced.join(account), "claude.ai 동기화", false, Some("anthropic-skills:"), Origin::Managed(note));
+        let note = tr("claude.ai 계정에서 가져온 스킬이라 여기서 지워도 다시 생길 수 있습니다. claude.ai 설정에서 꺼 주세요.", "This skill is synced from your claude.ai account and may come back if removed here. Turn it off in claude.ai settings.");
+        scan(synced.join(account), tr("claude.ai 동기화", "Synced from claude.ai"), false, Some("anthropic-skills:"), Origin::Managed(note));
     }
     for plugin in plugins {
         let root = Path::new(&plugin.path);
@@ -659,21 +660,21 @@ fn skills(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
         let declared = declared.as_array().cloned().unwrap_or_else(|| vec![declared.clone()]);
         let folders: BTreeSet<&str> = declared.iter().filter_map(Value::as_str).chain(["skills"]).collect();
         for folder in folders {
-            let note = "플러그인에 든 스킬이라 따로 지울 수 없습니다. 플러그인을 끄거나 제거해 주세요.";
+            let note = tr("플러그인에 든 스킬이라 따로 지울 수 없습니다. 플러그인을 끄거나 제거해 주세요.", "This skill is part of a plugin and cannot be removed alone. Turn off or remove the plugin.");
             let prefix = format!("{}:", plugin.name);
-            scan(root.join(folder), &format!("플러그인 {}", plugin.name), plugin.off, Some(&prefix), Origin::Managed(note));
+            scan(root.join(folder), &trf!("플러그인 {}", "Plugin {}", plugin.name), plugin.off, Some(&prefix), Origin::Managed(note));
         }
     }
     for project in projects {
         let root = Path::new(&project.path).join(".claude/skills");
-        scan(root, &format!("프로젝트 {}", project.name), false, Some(""), Origin::Managed("프로젝트 안에 든 스킬입니다."));
+        scan(root, &trf!("프로젝트 {}", "Project {}", project.name), false, Some(""), Origin::Managed(tr("프로젝트 안에 든 스킬입니다.", "This skill is stored inside a project.")));
     }
     for item in &mut found {
         // 연결된 스킬은 원본을 건드리지 않고 연결만 끊는다.
         if let Some(paths) = links.remove(&item.path) {
-            item.actions.push(Action::new("연결 해제", Kind::Unlink { paths }));
+            item.actions.push(Action::new(tr("연결 해제", "Unlink"), Kind::Unlink { paths }));
         } else if own.contains(&item.path) {
-            item.actions.push(Action::new("제거", Kind::Trash { path: PathBuf::from(&item.path) }));
+            item.actions.push(Action::new(tr("제거", "Remove"), Kind::Trash { path: PathBuf::from(&item.path) }));
         }
     }
     found
@@ -689,19 +690,19 @@ fn plugins(home: &Path) -> Vec<Item> {
             let off = enabled[id] == false;
             // 프로젝트 범위의 플러그인은 그 폴더에서 명령을 실행해야 한다.
             let user = install["scope"] == "user";
-            let toggle = if off { ("켜기", "enable") } else { ("끄기", "disable") };
+            let toggle = if off { (tr("켜기", "Turn on"), "enable") } else { (tr("끄기", "Turn off"), "disable") };
             let actions = [
                 Action::run(toggle.0, "claude", &["plugin", toggle.1, "--scope", "user"], id),
-                Action::run("제거", "claude", &["plugin", "uninstall", "--keep-data", "--scope", "user"], id),
+                Action::run(tr("제거", "Remove"), "claude", &["plugin", "uninstall", "--keep-data", "--scope", "user"], id),
             ];
             items.push(Item {
                 name: id.split('@').next().unwrap_or_default().into(),
                 version: string(&install["version"]),
                 detail: string(&json(Path::new(&path).join(".claude-plugin/plugin.json"))["description"]),
-                source: "Claude 플러그인".into(),
+                source: tr("Claude 플러그인", "Claude plugin").into(),
                 date: install.get("lastUpdated").unwrap_or(&install["installedAt"]).clone(),
                 actions: actions.into_iter().flatten().filter(|_| user).collect(),
-                note: if user { "" } else { "특정 프로젝트에만 설치된 플러그인입니다. 그 프로젝트에서 제거해 주세요." },
+                note: if user { "" } else { tr("특정 프로젝트에만 설치된 플러그인입니다. 그 프로젝트에서 제거해 주세요.", "This plugin is installed for one project only. Remove it from that project.") },
                 off,
                 path,
                 ..Default::default()
@@ -720,7 +721,7 @@ fn mcp(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
     let claude = json(home.join(".claude.json"));
     add(keys(&claude["mcpServers"]), "Claude".into(), false);
     for (path, project) in claude["projects"].as_object().into_iter().flatten() {
-        add(keys(&project["mcpServers"]), format!("Claude 프로젝트 {}", base_name(Path::new(path))), false);
+        add(keys(&project["mcpServers"]), trf!("Claude 프로젝트 {}", "Claude project {}", base_name(Path::new(path))), false);
     }
     let codex: toml::Table = text(home.join(".codex/config.toml")).parse().unwrap_or_default();
     let servers = codex.get("mcp_servers").and_then(|s| s.as_table());
@@ -730,11 +731,11 @@ fn mcp(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
         let file = json(root.join(".mcp.json"));
         let mut names: BTreeSet<String> = keys(file.get("mcpServers").unwrap_or(&file)).into_iter().collect();
         names.extend(keys(&json(root.join(".claude-plugin/plugin.json"))["mcpServers"]));
-        add(names.into_iter().collect(), format!("플러그인 {}", plugin.name), plugin.off);
+        add(names.into_iter().collect(), trf!("플러그인 {}", "Plugin {}", plugin.name), plugin.off);
     }
     for project in projects {
         let file = json(Path::new(&project.path).join(".mcp.json"));
-        add(keys(&file["mcpServers"]), format!("프로젝트 {}", project.name), false);
+        add(keys(&file["mcpServers"]), trf!("프로젝트 {}", "Project {}", project.name), false);
     }
     items
 }
@@ -848,11 +849,11 @@ fn rebuildable(path: &Path, name: &str, siblings: &HashSet<String>, project: &Pa
     let (source, version) = if path.join("pyvenv.cfg").is_file() {
         let config = text(path.join("pyvenv.cfg"));
         let version = config.lines().find(|l| l.starts_with("version")).and_then(version_in).unwrap_or_default();
-        ("가상 환경", format!("Python {version}"))
+        (tr("가상 환경", "Virtual environment"), format!("Python {version}"))
     } else if name == "node_modules" && siblings.contains("package.json") {
-        ("의존성 폴더", String::new())
+        (tr("의존성 폴더", "Dependencies"), String::new())
     } else if name == "target" && siblings.contains("Cargo.toml") {
-        ("빌드 결과", String::new())
+        (tr("빌드 결과", "Build output"), String::new())
     } else {
         return None;
     };
@@ -862,7 +863,7 @@ fn rebuildable(path: &Path, name: &str, siblings: &HashSet<String>, project: &Pa
         path: path.display().to_string(),
         source: source.into(),
         date: modified(path).into(),
-        actions: vec![Action::new("제거", Kind::Trash { path: path.to_path_buf() })],
+        actions: vec![Action::new(tr("제거", "Remove"), Kind::Trash { path: path.to_path_buf() })],
         ..Default::default()
     })
 }
@@ -881,23 +882,23 @@ pub fn caches(home: &Path) -> Vec<Item> {
         ("Go", local.join("go-build")),
         ("Gradle", home.join(".gradle/caches")),
         ("NuGet", home.join(".nuget/packages")),
-        ("Playwright 브라우저", local.join("ms-playwright")),
+        (tr("Playwright 브라우저", "Playwright browser"), local.join("ms-playwright")),
     ];
     let found = places.into_iter().filter(|(_, path)| path.is_dir() && !path.is_symlink());
     found
         .map(|(tool, path)| {
             let path: PathBuf = path.components().collect();
             Item {
-                name: format!("{tool} 캐시"),
+                name: trf!("{tool} 캐시", "{tool} cache"),
                 path: path.display().to_string(),
-                source: "캐시".into(),
+                source: tr("캐시", "Cache").into(),
                 note: if ["pnpm", "Bun", "uv"].contains(&tool) {
-                    "설치된 폴더와 같은 파일을 함께 쓰는 도구라서, 제거해도 실제로 늘어나는 공간은 표시된 용량보다 작을 수 있습니다."
+                    tr("설치된 폴더와 같은 파일을 함께 쓰는 도구라서, 제거해도 실제로 늘어나는 공간은 표시된 용량보다 작을 수 있습니다.", "This tool shares files between the cache and installed folders, so removing it may free less space than shown.")
                 } else {
                     ""
                 },
                 date: modified(&path).into(),
-                actions: vec![Action::new("제거", Kind::Trash { path })],
+                actions: vec![Action::new(tr("제거", "Remove"), Kind::Trash { path })],
                 ..Default::default()
             }
         })
@@ -914,10 +915,10 @@ fn describe(path: &Path, files: &HashSet<String>) -> Item {
         worktree = git.as_ref().is_some_and(|g| g.components().any(|c| c.as_os_str() == "worktrees"));
     }
     let source = match &git {
-        None => "Git 없음".into(),
-        Some(_) if worktree => "Git 작업 트리".into(),
+        None => tr("Git 없음", "No Git").into(),
+        Some(_) if worktree => tr("Git 작업 트리", "Git worktree").into(),
         Some(git) => match remote_label(&text(git.join("config"))) {
-            remote if remote.is_empty() => "Git (원격 없음)".into(),
+            remote if remote.is_empty() => tr("Git (원격 없음)", "Git (no remote)").into(),
             remote => remote,
         },
     };

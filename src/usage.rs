@@ -1,4 +1,5 @@
 //! 최근 7일 동안 AI 도구가 실제로 쓴 토큰. 각 도구가 이 PC에 남긴 기록에서 숫자만 읽는다.
+use crate::lang::tr;
 use crate::collect::Item;
 use memchr::memmem;
 use serde::{Deserialize, Serialize};
@@ -68,10 +69,10 @@ pub fn usage() -> Vec<Item> {
     for call in &mut calls {
         call.project = roots.entry(call.project.clone()).or_insert_with(|| repository(&call.project)).clone();
     }
-    let mut items = group(&calls, "모델별", |c| (c.model.clone(), String::new()));
-    items.extend(group(&memory, "플러그인이 뒤에서 쓴 양", |_| ("claude-mem".into(), String::new())));
-    items.extend(group(&calls, "프로젝트별", |c| {
-        let name = Path::new(&c.project).file_name().map_or("알 수 없음".into(), |n| n.to_string_lossy().into_owned());
+    let mut items = group(&calls, tr("모델별", "By model"), |c| (c.model.clone(), String::new()));
+    items.extend(group(&memory, tr("플러그인이 뒤에서 쓴 양", "Plugins in the background"), |_| ("claude-mem".into(), String::new())));
+    items.extend(group(&calls, tr("프로젝트별", "By project"), |c| {
+        let name = Path::new(&c.project).file_name().map_or(tr("알 수 없음", "Unknown").into(), |n| n.to_string_lossy().into_owned());
         (name, c.project.clone())
     }));
     items

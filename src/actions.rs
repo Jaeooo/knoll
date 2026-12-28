@@ -1,4 +1,5 @@
 //! 항목을 정리하는 동작. 화면은 번호만 보내고, 무엇을 할지는 목록을 읽을 때 여기서 정해 둔 것만 쓴다.
+use crate::lang::{tr, trf};
 use crate::collect::{CHANGE, tool_within};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,15 +46,15 @@ impl Action {
         match &self.kind {
             Kind::Trash { path } => {
                 // 목록을 읽은 뒤 링크로 바뀌었다면 원본을 지우게 되므로 멈춘다.
-                let kind = fs::symlink_metadata(path).map_err(|_| "이미 없는 폴더입니다.")?;
+                let kind = fs::symlink_metadata(path).map_err(|_| tr("이미 없는 폴더입니다.", "This folder no longer exists."))?;
                 if !kind.is_dir() || kind.is_symlink() {
-                    return Err("목록을 읽은 뒤 폴더가 바뀌었습니다. 다시 읽어 주세요.".into());
+                    return Err(tr("목록을 읽은 뒤 폴더가 바뀌었습니다. 다시 읽어 주세요.", "The folder changed after the list was read. Please refresh.").into());
                 }
-                trash::delete(path).map_err(|e| format!("휴지통으로 옮기지 못했습니다. 사용 중인 파일이 있는지 확인해 주세요. ({e})"))
+                trash::delete(path).map_err(|e| trf!("휴지통으로 옮기지 못했습니다. 사용 중인 파일이 있는지 확인해 주세요. ({e})", "Could not move it to the Recycle Bin. Check whether any of its files are in use. ({e})"))
             }
             Kind::Unlink { paths } => {
                 if !paths.iter().all(|p| p.is_symlink()) {
-                    return Err("목록을 읽은 뒤 연결이 바뀌었습니다. 다시 읽어 주세요.".into());
+                    return Err(tr("목록을 읽은 뒤 연결이 바뀌었습니다. 다시 읽어 주세요.", "The link changed after the list was read. Please refresh.").into());
                 }
                 for path in paths {
                     // Windows의 폴더 링크는 remove_dir로 지운다. 비어 있지 않은 진짜 폴더는 지우지 못하는 함수다.
@@ -70,8 +71,8 @@ impl Action {
                 let built_in = windows.then(|| crate::collect::run(crate::collect::system32(&format!("{program}.exe")), &args));
                 #[cfg(not(windows))]
                 let built_in = None;
-                let result = built_in.or_else(|| tool_within(CHANGE, program, &args)).unwrap_or_else(|| Err(format!("{program} 명령을 찾을 수 없습니다.")));
-                result.map(|_| ()).map_err(|e| if windows { "Windows가 변경을 거부했습니다. 관리자 권한이 필요한 항목일 수 있습니다.".into() } else { e })
+                let result = built_in.or_else(|| tool_within(CHANGE, program, &args)).unwrap_or_else(|| Err(trf!("{program} 명령을 찾을 수 없습니다.", "Could not find the {program} command.")));
+                result.map(|_| ()).map_err(|e| if windows { tr("Windows가 변경을 거부했습니다. 관리자 권한이 필요한 항목일 수 있습니다.", "Windows refused the change. This item may need administrator rights.").into() } else { e })
             }
         }
     }

@@ -1,84 +1,88 @@
 # Knoll
 
-내 PC에 무엇이 있고, 무엇이 바뀌었고, 언제부터 느려졌는지 보여 주는 Windows 앱이다. 설치된 앱, CLI 패키지, 개발 환경, AI 스킬, 플러그인, MCP 서버, 프로젝트, 자동 실행, 열린 포트, 환경변수, AI 도구의 토큰 사용량을 한 화면에서 조회한다. 성능 수집을 켜면 PC의 성능을 꾸준히 기록해 느려진 때와 그 무렵 바뀐 것을 보인다. 필요 없는 항목은 내용을 확인한 뒤 끄거나 제거할 수 있다. Rust로 만들었고 실행 파일 하나로 동작한다.
+[한국어](README.ko.md)
 
-## 사용
+Knoll is a Windows app that shows what is on your PC, what changed, and when it slowed down. One window lists installed apps, CLI packages, dev environments, AI skills, plugins, MCP servers, projects, startup entries, open ports, environment variables and the tokens your AI tools used. If you turn on performance collection, it keeps a record of how the PC performs, tells you when it gets slower, and shows what changed around then. You can turn off or remove items you do not need after seeing what will go. It is written in Rust and runs as a single executable.
 
-`knoll.exe`를 두 번 클릭하면 창이 열리고 목록을 읽는다. 새로 읽으려면 왼쪽 아래의 다시 읽기 버튼을 누르거나 F5를 누른다. 항목을 누르면 오른쪽에 전체 설명과 위치가 나온다. Ctrl+F로 검색하고 위아래 화살표로 항목을 옮겨 다니며 Esc로 상세를 닫는다.
+## Use
 
-프로젝트는 사용자 폴더에서 5단계까지 찾는다. 다른 드라이브나 폴더도 찾으려면 인수로 넘긴다.
+Double-click `knoll.exe` to open the window and read the list. To read it again, press the refresh button at the bottom left or F5. Click an item to see its full description and location on the right. Ctrl+F searches, the up and down arrows move between items, and Esc closes the details.
+
+Projects are searched up to 5 levels deep in your user folder. To search other drives or folders too, pass them as arguments.
 
 ```
 knoll.exe D:\work E:\projects
 ```
 
-`--json`을 붙이면 창을 열지 않고 목록을 표준 출력으로 내보낸다. 이때는 `knoll.exe --json > list.json`처럼 파일이나 파이프로 받는다.
+The interface is Korean when the Windows display language is Korean, and English otherwise. Set the environment variable `KNOLL_LANG` to `ko` or `en` to choose one.
 
-## 끄기와 제거
+With `--json`, Knoll writes the list to standard output without opening a window. Send it to a file or a pipe, as in `knoll.exe --json > list.json`.
 
-항목의 상세에서 버튼을 누르고 확인하면 실행한다.
+## Turn off and remove
 
-| 대상 | 동작 |
+Press a button in an item's details and confirm to run it.
+
+| Item | What happens |
 | --- | --- |
-| Claude 플러그인(사용자 범위) | `claude plugin` 명령으로 끄거나 제거한다. 플러그인이 저장한 데이터는 남긴다. |
-| 직접 넣은 스킬 | 폴더를 휴지통으로 옮긴다. 링크로 연결된 스킬은 링크만 지운다. |
-| npm, pnpm, bun, uv, pipx, cargo, Homebrew, Scoop 패키지와 VS Code 확장 | 해당 도구의 제거 명령을 실행한다. |
-| 가상 환경, node_modules, Rust target, 개발 도구 캐시 | 폴더를 휴지통으로 옮긴다. |
-| 내 계정의 시작 프로그램과 예약 작업 | 등록은 그대로 두고 켜거나 끈다. 시작 프로그램은 작업 관리자와 같은 설정을 쓴다. |
+| Claude plugins (user scope) | Turned off or removed with the `claude plugin` command. Data saved by the plugin is kept. |
+| Skills you added | The folder goes to the Recycle Bin. For a linked skill, only the link is deleted. |
+| npm, pnpm, bun, uv, pipx, cargo, Homebrew and Scoop packages, VS Code extensions | The uninstall command of that tool runs. |
+| Virtual environments, node_modules, Rust target folders, dev tool caches | The folder goes to the Recycle Bin. |
+| Startup programs and scheduled tasks of your account | Turned on or off; the entry itself stays. Startup programs use the same setting as Task Manager. |
 
-앱, WSL 배포판, 런타임, 프로젝트, 서비스, 열린 포트, 환경변수는 조회만 한다. 모든 사용자에게 적용되는 시작 프로그램, 관리자 권한으로 만든 예약 작업, Store 앱의 자동 실행도 조회만 하며 바꿀 수 있는 곳을 상세에 적는다. 사용 횟수는 Claude Code가 이 PC에 남긴 스킬 기록이며 훅, MCP 서버, Codex에서 쓴 것은 들어 있지 않다.
+Apps, WSL distributions, runtimes, projects, services, open ports and environment variables are view only. So are startup programs that apply to all users, scheduled tasks created with administrator rights, and Store app startup; their details say where to change them. Use counts come from the skill history that Claude Code keeps on this PC. They do not include hooks, MCP servers or anything used in Codex.
 
-## 시스템 항목
+## System items
 
-목록은 읽을 때마다 Windows에서 새로 가져온다.
+The list is read from Windows each time.
 
-- 자동 실행에는 시작 프로그램, Store 앱, 예약 작업, 자동으로 시작하는 서비스가 나온다. `\Microsoft\`와 `\SoftLanding\` 아래의 예약 작업, Windows 폴더에 든 서비스는 뺀다.
-- 열린 포트에는 접속을 기다리는 프로그램이 나온다. Windows가 여는 포트는 뺀다. 개발 서버는 실행한 스크립트의 위치를 함께 보인다.
-- 환경변수는 이름만 보인다. PATH는 폴더별로 나누어 없는 폴더와 중복을 표시한다.
-- 캐시는 npm, pnpm, Yarn, Bun, uv, pip, Cargo, Go, Gradle, NuGet, Playwright의 기본 위치만 찾는다.
+- Startup shows startup programs, Store apps, scheduled tasks and services that start automatically. Scheduled tasks under `\Microsoft\` and `\SoftLanding\` and services in the Windows folder are left out.
+- Open ports shows programs waiting for connections. Ports opened by Windows are left out. For dev servers, the location of the script is shown too.
+- Environment variables shows names only. PATH is split by folder, with missing and duplicate folders marked.
+- Caches are looked up only in the default locations of npm, pnpm, Yarn, Bun, uv, pip, Cargo, Go, Gradle, NuGet and Playwright.
 
-## 사용량
+## Usage
 
-사용량 화면은 이 PC에 남은 기록에서 최근 7일 동안 실제로 쓴 토큰을 더해 모델별, 프로젝트별로 보인다. 기록이 수 GB일 수 있어 화면을 열 때만 읽는다. 기록이 없는 PC에서는 이 분류가 나오지 않는다.
+The usage view adds up the tokens actually used in the last 7 days, by model and by project, from history kept on this PC. That history can be several GB, so it is read only when you open the view. The view does not appear on a PC without such history.
 
-- Claude Code는 `~/.claude/projects`, Codex는 `~/.codex/sessions`에서 읽는다. `CLAUDE_CONFIG_DIR`와 `CODEX_HOME`으로 옮긴 위치도 따른다.
-- claude-mem이 뒤에서 쓴 토큰은 claude-mem의 데이터베이스에서 따로 읽는다.
-- 웹이나 다른 PC에서 쓴 양, 기록을 지운 대화는 들어 있지 않다. 구독 한도가 줄어드는 비율과도 같지 않다.
-- 플러그인 상세의 설명 토큰은 `claude plugin details`가 알려 주는 추정치이다.
+- Claude Code is read from `~/.claude/projects` and Codex from `~/.codex/sessions`. Locations moved with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are followed.
+- Tokens that claude-mem used in the background are read separately from its database.
+- Use on the web or on other PCs, and conversations whose history was deleted, are not included. The totals do not match how fast a subscription limit goes down.
+- Description tokens in plugin details are the estimate given by `claude plugin details`.
 
-## 성능
+## Performance
 
-성능 화면은 Windows에서만 나온다. 처음에는 꺼져 있으며 `수집 켜기`를 누르면 창 없는 수집기가 돌기 시작한다. 수집기는 창을 닫아도 계속되고 로그인할 때 자동으로 실행된다.
+The performance view appears only on Windows. It is off at first. `Turn on collection` starts a collector without a window, which keeps running after you close Knoll and starts at sign-in.
 
-| 모으는 것 | 언제 | 보관 |
+| What is collected | When | Kept for |
 | --- | --- | --- |
-| CPU 사용률과 클럭, 메모리, 디스크 응답 시간, GPU 온도, 자원을 많이 쓴 프로그램 이름 | 1분마다 | 30일. 하루 요약은 계속 |
-| 속도 측정: 코어 하나, 전체 코어 2분, 디스크 읽기와 쓰기 | 하루 한 번 | 계속 |
-| 앱 충돌, 비정상 종료, Windows 업데이트, 안정성 점수 | 6시간마다. 처음에는 Windows에 남은 지난 기록도 가져온다. | 계속 |
-| 앱과 드라이버의 버전, 자동 실행, 전원 모드, 캐시 용량이 바뀐 것 | 하루 한 번 | 계속 |
-| SSD 온도와 수명, 부팅 시간 | 한 시간마다. 따로 켜야 한다. | 계속 |
+| CPU usage and clock, memory, disk response time, GPU temperature, names of the busiest programs | Every minute | 30 days; daily summaries stay |
+| Speed tests: one core, all cores for 2 minutes, disk read and write | Once a day | Indefinitely |
+| App crashes, unexpected shutdowns, Windows updates, stability score | Every 6 hours; the first run also imports what Windows has kept | Indefinitely |
+| Changes in app and driver versions, startup entries, power mode and cache size | Once a day | Indefinitely |
+| SSD temperature and life, boot time | Every hour; turned on separately | Indefinitely |
 
-속도는 10분 넘게 자리를 비웠고, CPU와 GPU가 한가하고, 전원에 연결돼 있고, 전체 화면 앱이 없을 때만 잰다. 입력이 들어오면 멈추고 그 결과는 버린다. 잴 때마다 시험 파일 128MB를 썼다가 지우므로 1년에 약 47GB를 쓴다. `지금 속도 재기`로 바로 잴 수도 있다.
+The speed test runs only when you have been away for more than 10 minutes, the CPU and GPU are idle, the PC is plugged in, and no app is full screen. Any input stops it and that result is discarded. Each test writes and deletes a 128 MB file, about 47 GB a year. `Test speed now` runs it right away.
 
-최근 7일의 중앙값이 그 전 30일보다 나쁘고 마지막 사흘이 모두 그러면 나빠진 것으로 보고 Windows 알림을 한 번 띄운다. 기준은 속도 측정과 클럭이 10%, 나머지가 20%, 온도가 10°C이다. 충돌과 오류는 한 주에 3번 이상이면서 평소의 두 배 이상일 때이다. 천천히 나빠지는 것을 놓치지 않도록 처음 2주의 값과도 비교한다. 판정에는 열흘 정도의 기록이 필요하다.
+A value counts as worse when its median over the last 7 days is worse than over the 30 days before and each of the last 3 days agrees. Windows then shows one notification. The threshold is 10% for speed tests and clock, 20% for most other values, and 10°C for temperatures. Crashes and errors count when there are at least 3 in a week and at least twice the usual number. Values are also compared with the first 2 weeks, so that slow decline is not missed. Judging needs about 10 days of history.
 
-나빠진 무렵 바뀐 것은 날짜가 가까운 것을 보일 뿐이며 원인이라는 뜻은 아니다. CPU 온도는 읽지 않는다. 별도의 커널 드라이버가 필요하기 때문이며, 대신 부하 중의 클럭과 2분 측정의 처음과 끝을 비교한다.
+The changes shown next to a worse value are only close in time; they are not necessarily the cause. Knoll does not read CPU temperature, because that needs a separate kernel driver. Instead it compares the clock under load and the start and end of the 2-minute test.
 
-`SSD와 부팅 기록 켜기`는 Windows 승인 창을 한 번 띄우고 `C:\Program Files\Knoll`의 스크립트를 SYSTEM 권한의 예약 작업으로 등록한다. 이 작업은 값을 읽어 같은 폴더에 적기만 하고, Knoll 창과 수집기는 일반 권한으로 그 파일을 읽는다. 각 기능을 끄면 등록한 것과 설치한 파일을 지우고 기록만 남긴다. 기록은 수집을 끈 뒤 `기록 지우기`로 휴지통에 옮긴다.
+`Turn on SSD and boot records` shows one Windows approval prompt and registers a script in `C:\Program Files\Knoll` as a scheduled task that runs as SYSTEM. The task only reads values and writes them to the same folder; the Knoll window and the collector read that file with normal rights. Turning either feature off deletes what it registered and installed and keeps the history. After turning collection off, `Delete history` moves the history to the Recycle Bin.
 
-## 개인 정보
+## Privacy
 
-목록을 외부로 보내지 않는다. 다음에 창을 열 때 바로 보이도록 마지막 목록을 `%LOCALAPPDATA%\Knoll\list.json`에 저장하며, 화면에 보이는 것 말고는 적지 않는다. 성능 수집을 켰을 때만 `%LOCALAPPDATA%\Knoll\perf.db`에 기록하며, 프로그램은 이름만 적고 창 제목, 명령의 인수, 파일 이름은 적지 않는다. 대화 기록에서는 모델, 폴더, 시각, 토큰 수만 쓰고 대화 내용은 쓰지 않는다. MCP 서버와 환경변수는 이름만 읽고(PATH 제외), 자동 실행과 포트는 명령의 인수를 빼고 실행 파일과 스크립트의 경로만 보이며, Git 원격 주소에 든 인증 정보는 버린다. `%LOCALAPPDATA%\Knoll`에는 화면을 그리는 WebView2의 작업 파일이 생기고, 비정상 오류가 나면 `knoll.log`에 적는다.
+Knoll does not send the list anywhere. To show it at once the next time you open the window, it saves the last list in `%LOCALAPPDATA%\Knoll\list.json`, with nothing beyond what is on screen. Only when performance collection is on does it write to `%LOCALAPPDATA%\Knoll\perf.db`. Programs are recorded by name only, without window titles, command arguments or file names. From conversation history it uses only the model, folder, time and token counts, not the content. For MCP servers and environment variables it reads names only (except PATH). For startup entries and ports it shows the path of the executable and script without the command arguments. Credentials in Git remote addresses are dropped. `%LOCALAPPDATA%\Knoll` also holds working files of WebView2, which draws the interface, and `knoll.log`, which is written after an unexpected error.
 
-## 라이선스
+## License
 
-[MIT](LICENSE). 글꼴 Pretendard는 [SIL Open Font License](assets/PretendardVariable-LICENSE.txt)를 따른다. 취약점을 알리는 방법과 권한을 쓰는 범위는 [SECURITY.md](SECURITY.md)에 있다.
+[MIT](LICENSE). The Pretendard font is under the [SIL Open Font License](assets/PretendardVariable-LICENSE.txt). [SECURITY.md](SECURITY.md) explains how to report a vulnerability and what rights Knoll uses.
 
-## 개발
+## Development
 
 ```
 cargo test
 cargo build --release
 ```
 
-결과는 `target/release/knoll.exe`에 생긴다. 창은 tao, 화면은 wry(Windows에서는 WebView2)로 띄운다. 화면 코드는 `src/page.html`이고 디자인 규칙은 [DESIGN.md](DESIGN.md)에 있다. 글꼴 Pretendard는 `assets/`에 넣어 실행 파일에 함께 담는다(SIL Open Font License). Mac용 코드가 들어 있지만 빌드하거나 시험하지 않았다.
+The result is `target/release/knoll.exe`. The window uses tao and the interface uses wry (WebView2 on Windows). The interface code is `src/page.html`, and its design rules are in [DESIGN.md](DESIGN.md) (Korean). Every text on screen is written in Korean and English side by side: `tr` and `trf!` in Rust, `L` and `data-en` in the page. The Pretendard font in `assets/` is built into the executable. There is code for macOS, but it has not been built or tested.

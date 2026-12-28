@@ -1,3 +1,4 @@
+use crate::lang::tr;
 /// SKILL.md 앞부분에서 이름과 설명을 읽는다.
 /// 따옴표 없는 설명에 ": "가 든 파일이 많아 엄격한 YAML 파서는 쓰지 않는다.
 pub fn frontmatter(text: &str) -> (String, String) {
@@ -55,7 +56,7 @@ pub fn remote_label(config: &str) -> String {
             let path = path.trim_end_matches('/');
             format!("{host}/{}", path.strip_suffix(".git").unwrap_or(path))
         }
-        None => "로컬 원격 저장소".into(),
+        None => tr("로컬 원격 저장소", "Local remote").into(),
     }
 }
 

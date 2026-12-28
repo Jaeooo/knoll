@@ -6,6 +6,7 @@ mod collect;
 mod icons;
 #[cfg(windows)]
 mod job;
+mod lang;
 mod log;
 #[cfg(windows)]
 mod native;
@@ -17,6 +18,8 @@ mod perf;
 mod system;
 mod usage;
 
+use crate::lang::tr;
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{collections::HashMap, env, path::PathBuf, sync::{Arc, Mutex}, thread};
 use tao::{
@@ -27,6 +30,7 @@ use tao::{
 };
 use wry::{WebContext, WebViewBuilder, http::Response};
 
+const PAGE: &str = include_str!("page.html");
 static OPENED: AtomicBool = AtomicBool::new(false);
 
 fn main() {
@@ -55,7 +59,7 @@ fn main() {
         let perf = ();
         println!("{}", json(&(&inventory, serde_json::json!({ "sizes": sizes, "plugins": collect::plugin_extras(&inventory), "usage": usage::usage(), "perf": perf }))));
     } else if let Err(e) = open_window(roots) {
-        show_error(&format!("창을 열지 못했습니다. Windows에서는 Microsoft Edge WebView2 런타임이 필요합니다.\n\n{e}"));
+        show_error(&lang::trf!("창을 열지 못했습니다. Windows에서는 Microsoft Edge WebView2 런타임이 필요합니다.\n\n{e}", "Could not open the window. On Windows, Knoll needs the Microsoft Edge WebView2 Runtime.\n\n{e}"));
     }
 }
 
@@ -96,11 +100,13 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_background_color(background)
         .with_custom_protocol("app".into(), |_, request| {
-            let (kind, body): (_, &'static [u8]) = match request.uri().path() {
-                "/font.woff2" => ("font/woff2", include_bytes!("../assets/PretendardVariable.woff2")),
-                _ => ("text/html; charset=utf-8", include_bytes!("page.html")),
+            let (kind, body): (_, Cow<'static, [u8]>) = match request.uri().path() {
+                "/font.woff2" => ("font/woff2", include_bytes!("../assets/PretendardVariable.woff2").as_slice().into()),
+                // 화면은 html의 lang을 보고 언어를 고른다.
+                _ if lang::english() => ("text/html; charset=utf-8", PAGE.replacen("lang=\"ko\"", "lang=\"en\"", 1).into_bytes().into()),
+                _ => ("text/html; charset=utf-8", PAGE.as_bytes().into()),
             };
-            Response::builder().header("Content-Type", kind).body(body.into()).expect("고정된 헤더라 실패하지 않는다")
+            Response::builder().header("Content-Type", kind).body(body).expect("고정된 헤더라 실패하지 않는다")
         })
         // 화면은 실행 파일에 든 것만 띄운다. Windows에서는 app:이 http://app.localhost로 바뀐다.
         .with_navigation_handler(|url| url.starts_with("app://localhost/") || url.starts_with("http://app.localhost/"))
@@ -158,7 +164,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                 guarded(send, move |send| {
                     // 꺼내면서 지워 같은 동작이 두 번 실행되지 않게 한다.
                     let action: Option<actions::Action> = actions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-                    let result = action.map_or(Err("목록이 바뀌었습니다. 다시 읽어 주세요.".into()), |a| {
+                    let result = action.map_or(Err(tr("목록이 바뀌었습니다. 다시 읽어 주세요.", "The list has changed. Please refresh.").into()), |a| {
                         let _paused = collect::pause_sizes();
                         a.execute()
                     });

@@ -7,6 +7,7 @@ mod store;
 mod switch;
 
 pub use collector::run as collect;
+use crate::lang::{tr, trf};
 use serde_json::{Value, json};
 use store::Store;
 pub use switch::update;
@@ -22,21 +23,21 @@ pub fn command(name: &str) -> Result<(), String> {
         "admin-on" => switch::admin(true),
         "admin-off" => switch::admin(false),
         "measure" => {
-            let folder = store::folder().ok_or("사용자 폴더를 찾지 못했습니다.")?;
+            let folder = store::folder().ok_or(tr("사용자 폴더를 찾지 못했습니다.", "Could not find the user folder."))?;
             collector::measure(&Store::open(&folder).map_err(|e| e.to_string())?, &folder, &|| false)
         }
         "clear" => clear(),
-        _ => Err("알 수 없는 명령입니다.".into()),
+        _ => Err(tr("알 수 없는 명령입니다.", "Unknown command.").into()),
     }
 }
 
 /// 기록을 휴지통으로 옮긴다. 수집 중이면 파일이 잠겨 있으므로 먼저 꺼야 한다.
 fn clear() -> Result<(), String> {
     if switch::is_on() {
-        return Err("수집을 끈 뒤에 지울 수 있습니다.".into());
+        return Err(tr("수집을 끈 뒤에 지울 수 있습니다.", "Turn off collection before deleting the history.").into());
     }
     let files = files();
-    trash::delete_all(files).map_err(|e| format!("휴지통으로 옮기지 못했습니다. ({e})"))
+    trash::delete_all(files).map_err(|e| trf!("휴지통으로 옮기지 못했습니다. ({e})", "Could not move it to the Recycle Bin. ({e})"))
 }
 
 fn files() -> Vec<std::path::PathBuf> {

@@ -1,4 +1,5 @@
 //! 성능 기록을 담는 SQLite 파일. 1분 값은 30일만 두고 하루 요약, 측정 결과, 사건은 계속 둔다.
+use crate::lang::{tr, trf};
 use super::bench::{self, Score};
 use super::judge::{Rule, Verdict, judge, percentile};
 use super::sample::{COLUMNS, CPU, Process, Sample};
@@ -18,39 +19,173 @@ const KEEP_SAMPLES: i64 = 30 * 86_400;
 
 pub struct Metric {
     pub id: &'static str,
-    pub label: &'static str,
-    unit: &'static str,
+    /// 한국어와 영어
+    pub label: [&'static str; 2],
+    unit: [&'static str; 2],
     rule: Rule,
     /// 무엇을 뜻하고 어떻게 읽는지
-    about: &'static str,
+    about: [&'static str; 2],
 }
 
-const fn metric(id: &'static str, label: &'static str, unit: &'static str, rule: Rule, about: &'static str) -> Metric {
+pub fn pick([korean, english]: [&'static str; 2]) -> &'static str {
+    tr(korean, english)
+}
+
+/// 자동 실행의 상태는 언어가 바뀌어도 같은 값으로 남도록 on과 off로 적어 둔다.
+fn shown(value: &str) -> &str {
+    match value {
+        "on" => tr("켜짐", "on"),
+        "off" => tr("꺼짐", "off"),
+        other => other,
+    }
+}
+
+const fn metric(id: &'static str, label: [&'static str; 2], unit: [&'static str; 2], rule: Rule, about: [&'static str; 2]) -> Metric {
     Metric { id, label, unit, rule, about }
 }
 
 /// 화면에 나오는 차례. 20%와 10%는 시작값이다. 언제나 같은 일을 시키는 측정은 흔들림이 작아 10%로 잡았다.
 pub const METRICS: [Metric; 20] = [
-    metric("bench_single", "코어 하나 속도", "점", Rule::Lower(0.1), "5초 동안 코어 하나로 같은 계산을 시킨 결과입니다. 높을수록 빠릅니다."),
-    metric("bench_all", "전체 코어 속도", "점", Rule::Lower(0.1), "모든 코어로 같은 계산을 2분 동안 시켰을 때 처음 10초의 속도입니다. 높을수록 빠릅니다."),
-    metric("bench_keep", "2분 뒤 유지율", "%", Rule::Lower(0.1), "2분 계산의 마지막 10초를 처음 10초와 비교한 값입니다. 처음 속도는 그대로인데 이 값만 떨어지면 냉각 문제일 수 있습니다."),
-    metric("read_ms", "디스크 읽기 시간", "ms", Rule::Higher(0.2), "작은 조각을 무작위로 읽을 때 한 번에 걸린 시간입니다. 낮을수록 빠릅니다."),
-    metric("write_mbps", "디스크 쓰기 속도", "MB/s", Rule::Lower(0.2), "128MB를 차례로 쓴 속도입니다. 높을수록 빠릅니다."),
-    metric("boot_s", "부팅 시간", "초", Rule::Higher(0.2), "Windows가 기록한 부팅 시간입니다. 관리자 권한으로 읽는 기록을 켜야 나옵니다."),
-    metric("crashes", "앱 충돌과 멈춤", "번", Rule::Count, "Windows가 기록한 앱의 충돌과 응답 없음의 수입니다. 최근 7일의 합을 평소 한 주와 비교합니다."),
-    metric("faults", "시스템 오류", "번", Rule::Count, "비정상 종료, 블루스크린, 하드웨어와 디스크 오류, 그래픽 드라이버 재시작의 수입니다."),
-    metric("stability", "Windows 안정성 점수", "점", Rule::Lower(0.2), "Windows가 오류와 설치 기록으로 매기는 1~10점의 점수입니다. 하루의 마지막 값입니다."),
-    metric("clock", "부하 중 CPU 클럭", "%", Rule::Lower(0.1), "CPU를 70% 넘게 쓴 때의 평균 클럭입니다. 기본 클럭이 100%입니다. 발열이나 전원 제한이 있으면 떨어집니다."),
-    metric("limited", "CPU 성능 제한", "분", Rule::Higher(0.2), "펌웨어나 전원 설정이 CPU 속도를 제한한 시간입니다."),
-    metric("gpu_temp", "GPU 최고 온도", "°C", Rule::Above(10.0), "그날 가장 높았던 온도입니다. 게임처럼 부하가 큰 일을 한 날에는 높아집니다."),
-    metric("ssd_temp", "SSD 최고 온도", "°C", Rule::Above(10.0), "한 시간마다 읽은 값 가운데 그날 가장 높았던 온도입니다."),
-    metric("ssd_wear", "SSD 수명 사용", "%", Rule::Show, "제조사가 보장한 쓰기 수명 가운데 쓴 비율입니다."),
-    metric("disk_ms", "디스크 응답 시간", "ms", Rule::Higher(0.2), "평소 쓰는 동안 디스크 요청 하나에 걸린 시간입니다. 하루 가운데 느린 쪽 5% 지점의 값입니다."),
-    metric("commit_pct", "메모리 약속량", "%", Rule::Higher(0.2), "프로그램에 내주기로 한 메모리가 한도에서 차지하는 비율입니다. 하루 가운데 높은 쪽 5% 지점의 값입니다."),
-    metric("free_mb", "여유 메모리", "GB", Rule::Show, "하루 가운데 적은 쪽 5% 지점의 값입니다."),
-    metric("cpu", "CPU 사용률", "%", Rule::Show, "켜져 있던 시간의 평균입니다. 많이 썼다고 느려진 것은 아니어서 판정하지 않습니다."),
-    metric("disk_free_mb", "남은 디스크 공간", "GB", Rule::Show, "Windows가 든 드라이브에서 그날 가장 적었던 값입니다."),
-    metric("on_min", "켜져 있던 시간", "분", Rule::Show, "수집기가 값을 읽은 시간입니다."),
+    metric(
+        "bench_single",
+        ["코어 하나 속도", "Single-core speed"],
+        ["점", ""],
+        Rule::Lower(0.1),
+        ["5초 동안 코어 하나로 같은 계산을 시킨 결과입니다. 높을수록 빠릅니다.", "Result of the same calculation on one core for 5 seconds. Higher is faster."],
+    ),
+    metric(
+        "bench_all",
+        ["전체 코어 속도", "All-core speed"],
+        ["점", ""],
+        Rule::Lower(0.1),
+        ["모든 코어로 같은 계산을 2분 동안 시켰을 때 처음 10초의 속도입니다. 높을수록 빠릅니다.", "Speed over the first 10 seconds of a 2-minute calculation on every core. Higher is faster."],
+    ),
+    metric(
+        "bench_keep",
+        ["2분 뒤 유지율", "Speed kept after 2 min"],
+        ["%", "%"],
+        Rule::Lower(0.1),
+        ["2분 계산의 마지막 10초를 처음 10초와 비교한 값입니다. 처음 속도는 그대로인데 이 값만 떨어지면 냉각 문제일 수 있습니다.", "The last 10 seconds of the 2-minute calculation compared with the first 10. If only this drops, cooling may be the problem."],
+    ),
+    metric(
+        "read_ms",
+        ["디스크 읽기 시간", "Disk read time"],
+        ["ms", "ms"],
+        Rule::Higher(0.2),
+        ["작은 조각을 무작위로 읽을 때 한 번에 걸린 시간입니다. 낮을수록 빠릅니다.", "Time for one small random read. Lower is faster."],
+    ),
+    metric(
+        "write_mbps",
+        ["디스크 쓰기 속도", "Disk write speed"],
+        ["MB/s", "MB/s"],
+        Rule::Lower(0.2),
+        ["128MB를 차례로 쓴 속도입니다. 높을수록 빠릅니다.", "Speed of writing 128 MB in order. Higher is faster."],
+    ),
+    metric(
+        "boot_s",
+        ["부팅 시간", "Boot time"],
+        ["초", " s"],
+        Rule::Higher(0.2),
+        ["Windows가 기록한 부팅 시간입니다. 관리자 권한으로 읽는 기록을 켜야 나옵니다.", "Boot time recorded by Windows. Needs the administrator records to be turned on."],
+    ),
+    metric(
+        "crashes",
+        ["앱 충돌과 멈춤", "App crashes and hangs"],
+        ["번", "times"],
+        Rule::Count,
+        ["Windows가 기록한 앱의 충돌과 응답 없음의 수입니다. 최근 7일의 합을 평소 한 주와 비교합니다.", "Crashes and hangs recorded by Windows. The last 7 days are compared with a usual week."],
+    ),
+    metric(
+        "faults",
+        ["시스템 오류", "System errors"],
+        ["번", "times"],
+        Rule::Count,
+        ["비정상 종료, 블루스크린, 하드웨어와 디스크 오류, 그래픽 드라이버 재시작의 수입니다.", "Unexpected shutdowns, blue screens, hardware and disk errors, and graphics driver restarts."],
+    ),
+    metric(
+        "stability",
+        ["Windows 안정성 점수", "Windows stability score"],
+        ["점", ""],
+        Rule::Lower(0.2),
+        ["Windows가 오류와 설치 기록으로 매기는 1~10점의 점수입니다. 하루의 마지막 값입니다.", "A score from 1 to 10 that Windows gives based on errors and installs. This is the last value of each day."],
+    ),
+    metric(
+        "clock",
+        ["부하 중 CPU 클럭", "CPU clock under load"],
+        ["%", "%"],
+        Rule::Lower(0.1),
+        ["CPU를 70% 넘게 쓴 때의 평균 클럭입니다. 기본 클럭이 100%입니다. 발열이나 전원 제한이 있으면 떨어집니다.", "Average clock while the CPU is over 70% busy. The base clock is 100%. Heat or power limits lower it."],
+    ),
+    metric(
+        "limited",
+        ["CPU 성능 제한", "CPU speed limited"],
+        ["분", "min"],
+        Rule::Higher(0.2),
+        ["펌웨어나 전원 설정이 CPU 속도를 제한한 시간입니다.", "Time during which firmware or power settings limited the CPU."],
+    ),
+    metric(
+        "gpu_temp",
+        ["GPU 최고 온도", "Highest GPU temperature"],
+        ["°C", "°C"],
+        Rule::Above(10.0),
+        ["그날 가장 높았던 온도입니다. 게임처럼 부하가 큰 일을 한 날에는 높아집니다.", "The highest temperature of the day. It rises on days with heavy work such as games."],
+    ),
+    metric(
+        "ssd_temp",
+        ["SSD 최고 온도", "Highest SSD temperature"],
+        ["°C", "°C"],
+        Rule::Above(10.0),
+        ["한 시간마다 읽은 값 가운데 그날 가장 높았던 온도입니다.", "The highest of the hourly readings that day."],
+    ),
+    metric(
+        "ssd_wear",
+        ["SSD 수명 사용", "SSD life used"],
+        ["%", "%"],
+        Rule::Show,
+        ["제조사가 보장한 쓰기 수명 가운데 쓴 비율입니다.", "Share of the write endurance rated by the manufacturer that has been used."],
+    ),
+    metric(
+        "disk_ms",
+        ["디스크 응답 시간", "Disk response time"],
+        ["ms", "ms"],
+        Rule::Higher(0.2),
+        ["평소 쓰는 동안 디스크 요청 하나에 걸린 시간입니다. 하루 가운데 느린 쪽 5% 지점의 값입니다.", "Time per disk request during normal use. This is the slowest 5% point of the day."],
+    ),
+    metric(
+        "commit_pct",
+        ["메모리 약속량", "Committed memory"],
+        ["%", "%"],
+        Rule::Higher(0.2),
+        ["프로그램에 내주기로 한 메모리가 한도에서 차지하는 비율입니다. 하루 가운데 높은 쪽 5% 지점의 값입니다.", "Memory promised to programs as a share of the limit. This is the highest 5% point of the day."],
+    ),
+    metric(
+        "free_mb",
+        ["여유 메모리", "Free memory"],
+        ["GB", "GB"],
+        Rule::Show,
+        ["하루 가운데 적은 쪽 5% 지점의 값입니다.", "The lowest 5% point of the day."],
+    ),
+    metric(
+        "cpu",
+        ["CPU 사용률", "CPU usage"],
+        ["%", "%"],
+        Rule::Show,
+        ["켜져 있던 시간의 평균입니다. 많이 썼다고 느려진 것은 아니어서 판정하지 않습니다.", "Average while the PC was on. Heavy use is not a slowdown, so this is not judged."],
+    ),
+    metric(
+        "disk_free_mb",
+        ["남은 디스크 공간", "Free disk space"],
+        ["GB", "GB"],
+        Rule::Show,
+        ["Windows가 든 드라이브에서 그날 가장 적었던 값입니다.", "The lowest value of the day on the Windows drive."],
+    ),
+    metric(
+        "on_min",
+        ["켜져 있던 시간", "Time on"],
+        ["분", "min"],
+        Rule::Show,
+        ["수집기가 값을 읽은 시간입니다.", "Time during which the collector took readings."],
+    ),
 ];
 
 const CRASHES: &str = "'crash','hang'";
@@ -184,12 +319,12 @@ impl Store {
             for (name, value) in found {
                 match known.get(name) {
                     Some(old) if old == value => {}
-                    Some(old) => drop(event(name, format!("{old}에서 {value}"))?),
-                    None => drop(event(name, format!("추가 {value}").trim().into())?),
+                    Some(old) => drop(event(name, trf!("{}에서 {}", "{} to {}", shown(old), shown(value)))?),
+                    None => drop(event(name, trf!("추가 {}", "Added {}", shown(value)).trim().into())?),
                 }
             }
             for name in known.keys().filter(|n| !found.contains_key(*n)) {
-                event(name, "삭제".into())?;
+                event(name, tr("삭제", "Removed").into())?;
             }
         }
         tx.execute("DELETE FROM snapshots WHERE kind=?1", [kind])?;
@@ -364,7 +499,7 @@ impl Store {
                 None => vec![],
             };
             days.retain(|d| d.0 > today - 366);
-            metrics.push(Shown { id: m.id, label: m.label, unit: m.unit, about: m.about, verdict, near, days, hours: hours.remove(m.id).unwrap_or_default() });
+            metrics.push(Shown { id: m.id, label: pick(m.label), unit: pick(m.unit), about: pick(m.about), verdict, near, days, hours: hours.remove(m.id).unwrap_or_default() });
         }
         let mut query = self.0.prepare(
             "SELECT n.name, sum(CASE WHEN day>?1-7 THEN cpu END)/r.days AS recent, sum(CASE WHEN day<=?1-7 THEN cpu END)/r.earlier, max(CASE WHEN day>?1-7 THEN memory END)
