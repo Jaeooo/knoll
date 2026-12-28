@@ -62,6 +62,8 @@ The performance view appears only on Windows. It is off at first. `Turn on colle
 | Changes in app and driver versions, startup entries, power mode and cache size | Once a day | Indefinitely |
 | SSD temperature and life, boot time | Every hour; turned on separately | Indefinitely |
 
+The collector and its history take about 20 MB. With the PC on all day, one-minute values reach about 12 MB after 30 days and then stop growing. Daily summaries add 1 to 2 MB a year.
+
 The speed test runs only when you have been away for more than 10 minutes, the CPU and GPU are idle, the PC is plugged in, and no app is full screen. Any input stops it and that result is discarded. Each test writes and deletes a 128 MB file, about 47 GB a year. `Test speed now` runs it right away.
 
 A value counts as worse when its median over the last 7 days is worse than over the 30 days before and each of the last 3 days agrees. Windows then shows one notification. The threshold is 10% for speed tests and clock, 20% for most other values, and 10°C for temperatures. Crashes and errors count when there are at least 3 in a week and at least twice the usual number. Values are also compared with the first 2 weeks, so that slow decline is not missed. Judging needs about 10 days of history.
