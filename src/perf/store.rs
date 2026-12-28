@@ -1,6 +1,7 @@
 //! 성능 기록을 담는 SQLite 파일. 1분 값은 요약의 재료라 7일만 두고 1시간 요약, 하루 요약, 측정 결과, 사건은 계속 둔다.
 use crate::lang::{tr, trf};
 use super::bench::{self, Score};
+use super::moment::{self, AROUND};
 use super::judge::{Rule, Verdict, judge, percentile};
 use super::sample::{CLOCK, COLUMNS, CPU, Process, Sample};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, Result, params, params_from_iter};
@@ -19,6 +20,9 @@ const KEEP_SAMPLES: i64 = 7 * 86_400;
 /// 7일이 지난 기록을 남기는 간격(초). 하루를 고르면 최근 7일만 1시간 요약을 두고 그 뒤로는 하루 요약만 남긴다.
 pub const STEPS: [i64; 3] = [600, 3600, DAILY];
 const DAILY: i64 = 86_400;
+/// 특이점 하나에 1분 값을 남기는 가장 긴 시간(초)과 하루에 남기는 수. 문제가 이어져도 용량이 불어나지 않게 한다.
+const LONGEST: i64 = 7200;
+const MOST_A_DAY: i64 = 10;
 
 /// 낮을수록 나쁜 열. 1시간 요약의 worst에 낮은 쪽 5% 지점을 적는다. 나머지는 높은 쪽 5% 지점이다.
 const LOW_IS_WORSE: [&str; 4] = ["clock", "limit_pct", "free_mb", "disk_free_mb"];
@@ -253,6 +257,54 @@ struct HardwareDisk {
     wear: Option<f64>,
 }
 
+fn meta(db: &Connection, key: &str) -> Option<i64> {
+    db.query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
+}
+
+/// 평소 하루의 가장 나쁜 1% 지점. 최근 30일의 중앙값이라 하루 이상했다고 흔들리지 않는다. 이레가 모이기 전에는 없다.
+fn usual_edges(db: &Connection, today: i64) -> Result<[Option<f64>; moment::WATCHED.len()]> {
+    let mut found = [None; moment::WATCHED.len()];
+    let mut query = db.prepare("SELECT value FROM days WHERE metric=?1 AND day>?2")?;
+    for (usual, id) in found.iter_mut().zip(moment::WATCHED) {
+        let days: Vec<f64> = query.query_map(params![format!("edge:{id}"), today - 30], |r| r.get(0))?.collect::<Result<_>>()?;
+        *usual = percentile(&days, 0.5).filter(|_| days.len() >= moment::LEARN);
+    }
+    Ok(found)
+}
+
+/// 아직 살펴보지 않은 1분 값에서 특이점을 찾는다. 끝나지 않은 것은 다음에 처음부터 다시 본다.
+fn find_moments(db: &Connection, today: i64) -> Result<()> {
+    let usual = usual_edges(db, today)?;
+    if usual.iter().all(Option::is_none) {
+        return Ok(());
+    }
+    let from = meta(db, "scanned").unwrap_or(0);
+    let mut query = db.prepare("SELECT * FROM samples WHERE at>=?1 ORDER BY at")?;
+    let mut samples: Vec<(i64, Sample)> = vec![];
+    let mut rows = query.query([from])?;
+    while let Some(row) = rows.next()? {
+        let mut sample = Sample::default();
+        for (n, value) in sample.iter_mut().enumerate() {
+            *value = row.get(n + 1)?;
+        }
+        samples.push((row.get(0)?, sample));
+    }
+    let Some(end) = samples.last().map(|s| s.0) else { return Ok(()) };
+    let found = moment::find(&samples, &usual);
+    db.execute("DELETE FROM moments WHERE at>=?1 AND kind!=?2", params![from, moment::MARKED])?;
+    for m in &found {
+        db.execute("INSERT OR REPLACE INTO moments VALUES(?1,?2,?3,?4,?5)", params![m.at, m.kind, m.until, m.value, m.usual])?;
+    }
+    db.execute(
+        "DELETE FROM moments WHERE (at, kind) IN (SELECT at, kind FROM
+           (SELECT at, kind, row_number() OVER (PARTITION BY date(at,'unixepoch','localtime') ORDER BY at) AS n FROM moments WHERE kind!=?1) WHERE n>?2)",
+        params![moment::MARKED, MOST_A_DAY],
+    )?;
+    let next = found.last().filter(|m| end - m.until <= AROUND).map_or(end - 180, |m| m.at);
+    db.execute("INSERT OR REPLACE INTO meta VALUES('scanned',?1)", [next.max(from)])?;
+    Ok(())
+}
+
 fn add_hour(db: &Connection, at: i64, name: &str, values: &[f64]) -> Result<()> {
     if values.is_empty() {
         return Ok(());
@@ -282,6 +334,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS day_processes(day INTEGER, name INTEGER, cpu REAL, memory REAL, PRIMARY KEY(day, name)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS hours(at INTEGER, metric TEXT, minutes INTEGER, mean REAL, low REAL, high REAL, worst REAL, PRIMARY KEY(at, metric)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS hour_processes(at INTEGER, name INTEGER, cpu INTEGER, memory INTEGER, io INTEGER, PRIMARY KEY(at, name)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS moments(at INTEGER, kind TEXT, until INTEGER, value REAL, usual REAL, PRIMARY KEY(at, kind)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS benches(at INTEGER PRIMARY KEY, version INTEGER, load REAL, single REAL, first REAL, last REAL,
                clock_first REAL, clock_last REAL, write_mbps REAL, read_ms REAL);
              CREATE TABLE IF NOT EXISTS events(at INTEGER, kind TEXT, name TEXT, detail TEXT, PRIMARY KEY(at, kind, name)) WITHOUT ROWID;
@@ -292,7 +345,7 @@ impl Store {
     }
 
     pub fn meta(&self, key: &str) -> Option<i64> {
-        self.0.query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
+        meta(&self.0, key)
     }
 
     pub fn set_meta(&self, key: &str, value: Option<i64>) -> Result<usize> {
@@ -481,6 +534,13 @@ impl Store {
                     tx.execute("INSERT OR REPLACE INTO days VALUES(?1,?2,?3)", params![day, metric, value])?;
                 }
             }
+            // 특이점의 기준으로 쓸, 그날 가장 나쁜 1% 지점. 잠깐 켠 날은 평소를 말해 주지 않는다.
+            for (n, id) in moment::WATCHED.iter().enumerate() {
+                let values: Vec<f64> = samples.iter().filter_map(|s| moment::value(s, n)).collect();
+                if samples.len() >= 60 && let Some(edge) = percentile(&values, if *id == "clock" { 0.01 } else { 0.99 }) {
+                    tx.execute("INSERT OR REPLACE INTO days VALUES(?1,?2,?3)", params![day, format!("edge:{id}"), edge])?;
+                }
+            }
             // 상위에 들지 않은 분은 0으로 보고 하루 평균을 낸다.
             tx.execute(
                 "INSERT OR REPLACE INTO day_processes SELECT ?1, name, sum(cpu)/10.0/?2, max(memory) FROM processes
@@ -510,9 +570,17 @@ impl Store {
             )?;
         }
         tx.execute("INSERT OR REPLACE INTO meta VALUES('summarized',?1)", [today])?;
+        // 지우기 전에 찾아야 처음 7일의 특이점도 남는다.
+        find_moments(&tx, today)?;
+        // 특이점 앞뒤의 1분 값은 남긴다. 한 번 살펴본 때는 다시 보지 않는다.
+        let (expired, limit) = (meta(&tx, "expired").unwrap_or(0), now() - KEEP_SAMPLES);
         for table in ["samples", "processes"] {
-            tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - KEEP_SAMPLES])?;
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE at>=?1 AND at<?2 AND NOT EXISTS (SELECT 1 FROM moments m WHERE {table}.at BETWEEN m.at-{AROUND} AND min(m.until,m.at+{LONGEST})+{AROUND})"),
+                [expired, limit],
+            )?;
         }
+        tx.execute("INSERT OR REPLACE INTO meta VALUES('expired',?1)", [limit])?;
         if kept == DAILY {
             for table in ["hours", "hour_processes"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - KEEP_SAMPLES])?;
@@ -592,6 +660,49 @@ impl Store {
         Ok(json!({ "metrics": self.hourly(from, to, 600)?, "programs": programs }))
     }
 
+    /// 사용자가 방금 느렸다고 알린 순간을 남긴다. 잇달아 눌러도 하나로 본다.
+    pub fn mark(&self) -> Result<usize> {
+        self.0.execute(
+            "INSERT INTO moments SELECT ?1, ?2, ?1, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM moments WHERE kind=?2 AND at>?1-300)",
+            params![now(), moment::MARKED],
+        )
+    }
+
+    /// 최근 것부터의 특이점과 그동안 가장 바빴던 프로그램. 무엇이 바빴는지는 항목에 맞는 값으로 견준다.
+    fn moments(&self) -> Result<Vec<Value>> {
+        let mut query = self.0.prepare(
+            "SELECT at, until, kind, value, usual, (SELECT n.name FROM processes p JOIN names n ON n.id=p.name WHERE p.at BETWEEN m.at-(m.kind='mark')*300 AND m.until
+               GROUP BY p.name ORDER BY CASE m.kind WHEN 'disk_ms' THEN sum(p.io) WHEN 'commit_pct' THEN max(p.memory) ELSE sum(p.cpu) END DESC LIMIT 1)
+             FROM moments m ORDER BY at DESC LIMIT 500",
+        )?;
+        let row = |r: &rusqlite::Row| {
+            Ok(json!({ "at": r.get::<_, i64>(0)?, "until": r.get::<_, i64>(1)?, "kind": r.get::<_, String>(2)?, "value": r.get::<_, Option<f64>>(3)?, "usual": r.get::<_, Option<f64>>(4)?, "program": r.get::<_, Option<String>>(5)? }))
+        };
+        query.query_map([], row)?.collect()
+    }
+
+    /// 특이점 하나의 앞뒤 1분 값과 그때 바빴던 프로그램
+    pub fn moment(&self, at: i64) -> Result<Value> {
+        let until: i64 = self.0.query_row("SELECT min(max(until),?1+?2) FROM moments WHERE at=?1", [at, LONGEST], |r| r.get(0))?;
+        let (from, to) = (at - AROUND, until + AROUND);
+        let mut metrics = BTreeMap::new();
+        for id in moment::WATCHED.into_iter().chain(["cpu"]) {
+            let busy = if id == "clock" { " AND cpu>=70" } else { "" };
+            let mut query = self.0.prepare(&format!("SELECT at, {id} FROM samples WHERE at BETWEEN ?1 AND ?2 AND {id} IS NOT NULL{busy} ORDER BY at"))?;
+            let points = query.query_map([from, to], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<(i64, f64)>>>()?;
+            metrics.insert(id, points);
+        }
+        let mut query = self.0.prepare(
+            "SELECT n.name, sum(p.cpu)/10.0/(SELECT max(count(*),1) FROM samples WHERE at BETWEEN ?1 AND ?2) AS cpu, max(p.memory), max(p.io)
+             FROM processes p JOIN names n ON n.id=p.name WHERE p.at BETWEEN ?1 AND ?2 GROUP BY p.name ORDER BY cpu DESC LIMIT 8",
+        )?;
+        let programs: Vec<Value> = query
+            .query_map([from, to], |r| Ok(json!({ "name": r.get::<_, String>(0)?, "cpu": r.get::<_, f64>(1)?, "memory": r.get::<_, i64>(2)?, "io": r.get::<_, i64>(3)? })))?
+            .collect::<Result<_>>()?;
+        let near = self.events(&format!("kind IN ({CHANGES}) AND at BETWEEN ?1-3*86400 AND ?1+86400"), [at])?;
+        Ok(json!({ "from": from, "to": to, "metrics": metrics, "programs": programs, "near": near }))
+    }
+
     /// 성능 화면에 보낼 모든 것
     pub fn view(&self) -> Result<Value> {
         let today = self.today()?;
@@ -626,7 +737,9 @@ impl Store {
             .collect::<Result<_>>()?;
         let bench: Option<(i64, f64)> = self.0.query_row("SELECT at, load FROM benches ORDER BY at DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let since: Option<i64> = self.0.query_row("SELECT min(day) FROM days WHERE metric='on_min'", [], |r| r.get(0))?;
-        Ok(json!({ "today": today, "since": since, "step": self.step(), "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("1", [])? }))
+        let learned: i64 = self.0.query_row("SELECT count(*) FROM days WHERE metric='edge:commit_pct' AND day>?1-30", [today], |r| r.get(0))?;
+        let learning = (moment::LEARN as i64 - learned).max(0);
+        Ok(json!({ "today": today, "since": since, "step": self.step(), "moments": self.moments()?, "learning": learning, "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("1", [])? }))
     }
 }
 
@@ -717,6 +830,52 @@ mod tests {
         assert_eq!(store.hours_of(today - 1).unwrap()["metrics"]["cpu"].as_array().unwrap().len(), 2);
         assert_eq!((day_value(&store, "clock", today - 40), store.view().unwrap()["step"].as_i64()), (Some(110.0), Some(DAILY)));
         assert_eq!(store.0.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn moments_wait_a_week_then_look_back_and_outlive_samples() {
+        let temp = Temp::new("moments");
+        let mut store = Store::open(&temp.0).unwrap();
+        let start = now() / 60 * 60;
+        let count = |store: &Store, sql: &str| store.0.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        // 하루에 90분씩. 사흘 전 가운데 5분 동안 디스크가 막혔다.
+        let fill = |store: &mut Store, days: std::ops::RangeInclusive<i64>| {
+            for (day, minute) in days.flat_map(|d| (0..90).map(move |m| (d, m))) {
+                let mut values = sample(20.0, 110.0);
+                values[COLUMNS.iter().position(|c| *c == "disk_ms").unwrap()] = Some(if day == 3 && (40..45).contains(&minute) { 80.0 } else { 1.0 });
+                let busy = [("sync.exe".to_string(), Process { cpu: 5.0, memory_mb: 10.0, io_kb: 900.0 }), ("game.exe".to_string(), Process { cpu: 60.0, memory_mb: 900.0, io_kb: 0.0 })];
+                store.add_sample(start - day * DAILY - (89 - minute) * 60, &values, &busy).unwrap();
+            }
+        };
+        fill(&mut store, 2..=5);
+        store.summarize().unwrap();
+        let early = store.view().unwrap();
+        assert!(early["moments"].as_array().unwrap().is_empty() && early["learning"].as_i64().unwrap() > 0);
+        fill(&mut store, 0..=1);
+        fill(&mut store, 6..=6);
+        for day in 7..=12 {
+            store.0.execute("INSERT INTO days VALUES(?1,'edge:disk_ms',1.0)", [store.today().unwrap() - day]).unwrap();
+        }
+        store.summarize().unwrap();
+        store.summarize().unwrap();
+        let found = store.moments().unwrap();
+        let at = start - 3 * DAILY - 49 * 60;
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0]["at"].as_i64(), found[0]["until"].as_i64(), found[0]["kind"].as_str(), found[0]["program"].as_str()), (Some(at), Some(at + 240), Some("disk_ms"), Some("sync.exe")));
+        // 이레가 지나도 앞뒤 15분은 남고 나머지는 지워진다.
+        for table in ["samples", "processes", "moments"] {
+            store.0.execute(&format!("UPDATE {table} SET at=at-30*86400"), []).unwrap();
+        }
+        store.0.execute("UPDATE moments SET until=until-30*86400", []).unwrap();
+        store.set_meta("expired", None).unwrap();
+        store.summarize().unwrap();
+        assert_eq!(count(&store, "SELECT count(*) FROM samples"), 35);
+        let kept = store.moment(at - 30 * DAILY).unwrap();
+        assert_eq!((kept["metrics"]["disk_ms"].as_array().unwrap().len(), kept["programs"][0]["name"].as_str()), (35, Some("game.exe")));
+        // 잇달아 누른 것은 하나이고, 찾기를 다시 해도 지워지지 않는다.
+        assert_eq!((store.mark().unwrap(), store.mark().unwrap()), (1, 0));
+        store.summarize().unwrap();
+        assert_eq!(store.moments().unwrap()[0]["kind"], moment::MARKED);
     }
 
     #[test]

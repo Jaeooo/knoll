@@ -2,6 +2,7 @@
 mod bench;
 mod collector;
 mod judge;
+mod moment;
 pub mod sample;
 mod store;
 mod switch;
@@ -35,6 +36,10 @@ pub fn command(name: &str) -> Result<(), String> {
             collector::measure(&Store::open(&folder).map_err(|e| e.to_string())?, &folder, &|| false)
         }
         "clear" => clear(),
+        "mark" => {
+            let folder = store::folder().ok_or(tr("사용자 폴더를 찾지 못했습니다.", "Could not find the user folder."))?;
+            Store::open(&folder).and_then(|s| s.mark()).map(drop).map_err(|e| e.to_string())
+        }
         _ => Err(tr("알 수 없는 명령입니다.", "Unknown command.").into()),
     }
 }
@@ -45,6 +50,14 @@ pub fn hours(day: i64) -> Value {
         return Value::Null;
     }
     store::folder().and_then(|f| Store::open(&f).and_then(|s| s.hours_of(day)).ok()).unwrap_or_default()
+}
+
+/// 특이점 하나의 앞뒤 기록. 없으면 null이다.
+pub fn moment(at: i64) -> Value {
+    if files().is_empty() {
+        return Value::Null;
+    }
+    store::folder().and_then(|f| Store::open(&f).and_then(|s| s.moment(at)).ok()).unwrap_or_default()
 }
 
 /// 오래 남길 기록의 간격을 정하고 바로 적용한다.

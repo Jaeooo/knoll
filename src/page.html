@@ -631,7 +631,7 @@ function row(i) {
 
 function show(i) {
   selected = i ?? null;
-  if (!i) for (const t of document.querySelectorAll('.tile')) t.setAttribute('aria-current', false);
+  if (!i) for (const t of document.querySelectorAll('.tile, #list button.row')) t.setAttribute('aria-current', false);
   for (const b of document.querySelectorAll('.row, .cell:not(.rest)')) b.setAttribute('aria-current', !!i && key(b.item) === key(i));
   $('detail').hidden = !i;
   if (!i) return;
@@ -754,8 +754,8 @@ const pointsOf = (m) => {
   return { id, name: RANGES[id][0], hourly, start, end, points: all.filter((p) => p[0] > start) };
 };
 // 선 하나만 그린다. 가리킨 점의 날짜와 값은 say로 알린다.
-function chart(m, height, say, marks = [], pick) {
-  const { id, hourly, start, end, points: every } = pointsOf(m), W = 300, box = svg('svg', { class: 'chart', viewBox: `0 0 ${W} ${height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+function chart(m, height, say, marks = [], pick, view = pointsOf(m)) {
+  const { id, hourly, start, end, points: every } = view, W = 300, box = svg('svg', { class: 'chart', viewBox: `0 0 ${W} ${height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   box.style.height = `${height}px`;
   // 긴 기간은 날마다의 흔들림에 추이가 가려지므로 7일 이상씩 묶어 평균을 낸다. 횟수는 드문 일이 묻히지 않게 더한다.
   const step = !hourly && every.length > 120 ? Math.max(7, Math.ceil((end - start) / 100)) : 1;
@@ -767,7 +767,7 @@ function chart(m, height, say, marks = [], pick) {
   const x = (t) => 4 + (t - start) / (end - start) * (W - 8), y = (v) => height - 4 - (v - floor) / (top - floor) * (height - 8);
   for (const t of marks) if (t > start) box.append(svg('path', { class: 'mark', d: `M${x(t)} 0V${height}` }));
   // 꺼져 있던 동안은 잇지 않는다. 홀로 있는 점도 보이도록 길이가 0인 선을 둥글게 그린다.
-  const gap = { day: 1500, week: 5400 }[id] ?? Math.max(3, step * 2);
+  const gap = { moment: 150, day: 1500, week: 5400 }[id] ?? Math.max(3, step * 2);
   box.append(svg('path', { class: `line${m.state === 'bad' ? ' bad' : ''}`, d: points.map((p, n) => n && p[0] - points[n - 1][0] <= gap ? `L${x(p[0])} ${y(p[1])}` : `M${x(p[0])} ${y(p[1])}h0`).join('') }));
   const dot = svg('path', { class: 'dot' }), put = (p) => dot.setAttribute('d', p ? `M${x(p[0])} ${y(p[1])}h0` : '');
   put(points.at(-1)); box.append(dot);
@@ -802,6 +802,56 @@ const eventLine = (e) => {
   const kind = KINDS[e.kind] ?? e.kind, name = e.name && e.kind !== 'power' ? e.name : kind;
   return line(name, e.kind === 'power' ? '' : e.detail, [name === kind ? '' : kind, e.count > 1 ? L(`${e.count}번`, plural(e.count, 'time')) : ''].filter(Boolean).join(' '), dayName(e.day));
 };
+// 특이점: 몇 분 동안 평소보다 크게 나빴던 순간. 사용자가 직접 남긴 것도 함께 보인다.
+const metricOf = (id) => perfData.metrics.find((m) => m.id === id);
+const momentName = (e) => e.kind === 'mark' ? L('직접 남긴 순간', 'Marked by you') : `${metricOf(e.kind).label} ${amount(metricOf(e.kind), e.value)}`;
+const momentMinutes = (e) => { const n = Math.round((e.until - e.at) / 60) + 1; return e.kind === 'mark' ? '' : L(`${n}분`, `${n} min`); };
+function momentLine(e) {
+  const b = el('button', 'row'), text = el('span'), usual = e.usual == null ? '' : L(`평소 나쁠 때 ${amount(metricOf(e.kind), e.usual)}`, `usual worst ${amount(metricOf(e.kind), e.usual)}`);
+  const detail = [usual, e.program && L(`가장 바빴던 프로그램 ${e.program}`, `busiest program ${e.program}`)].filter(Boolean).join(', ');
+  text.append(el('div', 'name clip', momentName(e))); if (detail) text.append(el('div', 'caption clip', detail));
+  text.title = [momentName(e), detail].filter(Boolean).join('\n');
+  b.type = 'button'; b.metric = `moment ${e.at}`; b.onclick = () => showMoment(e);
+  b.setAttribute('aria-current', selected?.moment === e.at);
+  b.append(text, el('span', 'meta caption clip', pointName(e.at, true)), el('span', 'date caption', momentMinutes(e)));
+  return b;
+}
+function showMoment(e) {
+  selected = { section: 'perf', moment: e.at };
+  for (const t of document.querySelectorAll('.tile, #list button.row')) t.setAttribute('aria-current', t.metric === `moment ${e.at}`);
+  $('detail').hidden = false;
+  $('detail').replaceChildren(perfTop(), el('h2', '', momentName(e)), el('p', 'text', [pointName(e.at, true), momentMinutes(e)].filter(Boolean).join(', ')), el('p', 'caption', L('기록을 읽고 있습니다.', 'Reading the records.')));
+  $('detail').scrollTop = 0;
+  window.ipc.postMessage(`perf:moment:${e.at}`);
+}
+function perfMoment(at, data) {
+  const e = selected?.moment === at && perfData.moments?.find((x) => x.at === at);
+  if (!e) return;
+  const body = [];
+  for (const m of data ? [e.kind, 'disk_ms', 'commit_pct', 'cpu', 'clock', 'gpu_temp'].filter((id, n, all) => id !== 'mark' && all.indexOf(id) === n).map(metricOf) : []) {
+    const points = data.metrics[m.id];
+    if (points.length < 2) continue;
+    const say = el('p', 'caption', ''), values = points.map((p) => p[1]), rest = `${amount(m, Math.min(...values))}${L(' ~', ' to')} ${amount(m, Math.max(...values))}`;
+    say.textContent = rest;
+    body.push(el('h3', '', m.label), chart({ ...m, state: m.id === e.kind ? 'bad' : '' }, 56, (t) => { say.textContent = t ?? rest; }, [e.at, ...(e.until > e.at ? [Math.min(e.until, data.to)] : [])], null, { id: 'moment', hourly: true, start: data.from, end: data.to, points }), say);
+  }
+  if (data?.programs.length) {
+    const table = el('table'), rows = el('tbody');
+    for (const p of data.programs) { const r = el('tr'), h = el('th', 'clip', p.name); h.scope = 'row'; h.title = p.name; r.append(h, el('td', '', `${p.cpu.toFixed(1)}%`), el('td', 'caption', bytes(p.memory * 2 ** 20))); rows.append(r); }
+    table.append(el('caption', 'caption', L('그때 바빴던 프로그램 (CPU 평균, 메모리 최대)', 'Busy programs at the time (average CPU, peak memory)')), rows); body.push(table);
+  }
+  if (data?.near.length) body.push(el('h3', '', L('사흘 안에 바뀐 것', 'Changes in the 3 days before')), ...data.near.map(nearLine));
+  body.push(el('p', 'caption near', body.length ? L('세로 점선은 시작과 끝입니다. 바빴던 프로그램과 바뀐 것이 원인이라는 뜻은 아닙니다.', 'Dashed lines mark the start and end. Busy programs and changes are not necessarily the cause.') : L('아직 기록이 없습니다. 1분 뒤에 다시 열어 보세요.', 'No records yet. Open it again in a minute.')));
+  $('detail').querySelector('.text').nextElementSibling.remove();
+  $('detail').append(...body);
+}
+function perfTop() {
+  const top = el('div', 'top'), close = el('button', 'icon');
+  close.type = 'button'; close.setAttribute('aria-label', L('닫기', 'Close')); close.title = L('닫기 (Esc)', 'Close (Esc)'); close.append(icon('close')); close.onclick = hide;
+  top.append(el('span', 'caption', L('성능', 'Performance')), close);
+  return top;
+}
+const nearLine = (e) => el('p', 'caption near', `${dayName(e.day)}  ${KINDS[e.kind]}${e.kind === 'power' ? L(' 변경', ' changed') : ` ${e.name} ${e.detail}`}`);
 const perfOpened = new Set();
 function lines(title, items, make) {
   if (!items.length) return [];
@@ -832,6 +882,10 @@ function drawPerf() {
   const facts = [d.since && L(`${dayName(d.since)}부터`, `Since ${dayName(d.since)}`), d.size && L(`기록 ${bytes(d.size)}`, `history ${bytes(d.size)}`), d.bench && `${L('마지막 속도 측정', 'last speed test')} ${pointName(d.bench[0], true)}${d.bench[1] >= 25 ? L(' (다른 프로그램이 바빠 판정에서 뺌)', ' (not judged, other programs were busy)') : ''}`].filter(Boolean).join(', ');
   const buttons = el('div', 'actions');
   buttons.append(d.on ? perfButton(L('수집 끄기', 'Turn off collection'), 'off') : perfButton(L('수집 켜기', 'Turn on collection'), 'on'));
+  if (d.on && d.metrics) {
+    const b = el('button', 'action', L('방금 느렸음', 'It was just slow')); b.type = 'button'; b.metric = 'mark'; b.title = L('앞뒤 15분의 기록을 계속 보관합니다', 'Keeps the records from 15 minutes before and after');
+    b.onclick = () => { b.disabled = true; window.ipc.postMessage('perf:mark'); }; buttons.append(b);
+  }
   if (d.size) buttons.append(perfButton(L('지금 속도 재기', 'Test speed now'), 'measure'));
   if (d.on || d.admin) buttons.append(d.admin ? perfButton(L('SSD와 부팅 기록 끄기', 'Turn off SSD and boot records'), 'admin-off') : perfButton(L('SSD와 부팅 기록 켜기', 'Turn on SSD and boot records'), 'admin-on'));
   if (d.metrics) {
@@ -847,6 +901,11 @@ function drawPerf() {
     const shown = d.metrics.filter((m) => pointsOf(m).points.length), bad = d.metrics.filter((m) => m.state === 'bad');
     const rest = (ids) => shown.filter((m) => m.state !== 'bad' && ids.includes(m.id)), speed = ['bench_single', 'bench_all', 'bench_keep', 'read_ms', 'write_mbps', 'boot_s'], faults = ['crashes', 'faults', 'stability'];
     tiles(L(`평소보다 나빠진 항목 ${bad.length}개`, `Worse than usual (${bad.length})`), bad);
+    if (d.moments.length || (d.on && d.learning)) {
+      const title = L('특이점', 'Unusual moments');
+      nodes.push(...(d.moments.length ? lines(title, d.moments, momentLine) : [el('h2', '', title)]));
+      if (d.on && d.learning) nodes.push(el('p', 'caption hint', L(`평소 상태를 익히는 중입니다. ${d.learning}일 더 쓰면 지난 7일까지 거슬러 찾습니다.`, `Learning what is usual. After ${plural(d.learning, 'more day')} of use, it looks back over the last 7 days.`)));
+    }
     tiles(L('속도 측정', 'Speed tests'), rest(speed)); tiles(L('오류', 'Errors'), rest(faults));
     tiles(L('쓰는 동안의 상태', 'During normal use'), rest(d.metrics.map((m) => m.id).filter((id) => ![...speed, ...faults].includes(id))));
     const none = d.metrics.filter((m) => !m.days.length).map((m) => m.label);
@@ -857,7 +916,7 @@ function drawPerf() {
   const scrolled = $('list').scrollTop, focused = document.activeElement?.metric;
   $('list').replaceChildren(...nodes);
   $('list').scrollTop = scrolled;
-  if (focused) [...document.querySelectorAll('.tile')].find((t) => t.metric === focused)?.focus({ preventScroll: true });
+  if (focused) [...document.querySelectorAll('.tile, #list button.row')].find((t) => t.metric === focused)?.focus({ preventScroll: true });
 }
 // 고른 날의 시간별 값. 새로 읽거나 다른 항목을 열어도 고른 날을 유지한다.
 let perfDay = null;
@@ -890,7 +949,7 @@ function dayHours(m) {
 function showMetric(m) {
   const { id, name, hourly, points } = pointsOf(m), say = el('p', 'caption', ''), changes = perfData.events.filter((e) => CHANGES.includes(e.kind));
   selected = { section: 'perf', metric: m.id };
-  for (const t of document.querySelectorAll('.tile')) t.setAttribute('aria-current', t.metric === m.id);
+  for (const t of document.querySelectorAll('.tile, #list button.row')) t.setAttribute('aria-current', t.metric === m.id);
   const range = points.length ? `${amount(m, Math.min(...points.map((p) => p[1])))}${L(' ~', ' to')} ${amount(m, Math.max(...points.map((p) => p[1])))}` : '';
   const rest = L(`${name} 범위 ${range}`, `Range over ${name}: ${range}`); say.textContent = rest;
   const facts = el('dl');
@@ -899,18 +958,16 @@ function showMetric(m) {
   const table = el('table'), body = el('tbody');
   table.append(el('caption', 'caption', id === 'day' ? L('최근 값 (10분 단위)', 'Latest values (every 10 minutes)') : id === 'week' ? L('최근 값 (1시간 단위)', 'Latest values (hourly)') : L('최근 값', 'Latest values')), body);
   for (const p of points.slice(-14).reverse()) { const r = el('tr'), h = el('th', '', pointName(p[0], hourly)); h.scope = 'row'; r.append(h, el('td', '', amount(m, p[1]))); body.append(r); }
-  const near = m.state === 'bad' ? [el('h3', '', L('나빠질 무렵 바뀐 것', 'Changes around the time it got worse')), ...(m.near.length ? m.near.map((e) => el('p', 'caption near', `${dayName(e.day)}  ${KINDS[e.kind]}${e.kind === 'power' ? L(' 변경', ' changed') : ` ${e.name} ${e.detail}`}`)) : [el('p', 'caption near', L('기록된 변경이 없습니다.', 'No recorded changes.'))])] : [];
-  const top = el('div', 'top'), close = el('button', 'icon');
-  close.type = 'button'; close.setAttribute('aria-label', L('닫기', 'Close')); close.title = L('닫기 (Esc)', 'Close (Esc)'); close.append(icon('close')); close.onclick = hide;
-  top.append(el('span', 'caption', L('성능', 'Performance')), close);
+  const near = m.state === 'bad' ? [el('h3', '', L('나빠질 무렵 바뀐 것', 'Changes around the time it got worse')), ...(m.near.length ? m.near.map(nearLine) : [el('p', 'caption near', L('기록된 변경이 없습니다.', 'No recorded changes.'))])] : [];
   $('detail').hidden = false;
-  $('detail').replaceChildren(top, el('h2', '', m.label), el('p', 'text', m.about), chart(m, 96, (t) => { say.textContent = t ?? rest; }, hourly ? [] : changes.map((e) => e.day), m.fine ? askHours : null), say,
+  $('detail').replaceChildren(perfTop(), el('h2', '', m.label), el('p', 'text', m.about), chart(m, 96, (t) => { say.textContent = t ?? rest; }, hourly ? [] : changes.map((e) => e.day), m.fine ? askHours : null), say,
     ...(!hourly && changes.length ? [el('p', 'caption', L('세로 점선은 업데이트나 설치처럼 무언가 바뀐 날입니다.', 'Dashed lines mark days when something changed, such as an update or install.'))] : []), facts, ...near, ...(m.fine ? [dayHours(m)] : []), table);
   $('detail').scrollTop = 0;
 }
 const PERF = {
   on: [L('성능 수집 켜기', 'Turn on performance collection'), L('수집 켜기', 'Turn on collection'), [L('이 PC에만 저장하며 언제든 끌 수 있습니다.', 'Stays on this PC. You can turn it off at any time.'), [
       [L('기록', 'Records'), L('1분마다 PC 상태와 자원을 많이 쓴 프로그램 이름', 'PC state and the names of the busiest programs, every minute')],
+      [L('특이점', 'Unusual'), L('평소보다 크게 나빴던 순간은 자세한 기록을 계속 보관', 'Detailed records stay for moments much worse than usual')],
       [L('속도 측정', 'Speed test'), L('하루 한 번, 자리를 비웠을 때 2분', '2 minutes once a day, while you are away')],
       [L('실행', 'Runs'), L('로그인할 때 자동으로', 'At sign-in')]]],
     L('추가하는 것\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (기록)\nHKCU\\...\\CurrentVersion\\Run의 "Knoll collector"', 'What it adds\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (history)\n"Knoll collector" in HKCU\\...\\CurrentVersion\\Run'),
