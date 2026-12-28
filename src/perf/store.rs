@@ -16,6 +16,9 @@ pub struct Store(Connection);
 type Judged = (&'static Metric, Verdict, Vec<(i64, f64)>);
 
 const KEEP_SAMPLES: i64 = 7 * 86_400;
+/// 7일이 지난 기록을 남기는 간격(초). 하루를 고르면 최근 7일만 1시간 요약을 두고 그 뒤로는 하루 요약만 남긴다.
+pub const STEPS: [i64; 3] = [600, 3600, DAILY];
+const DAILY: i64 = 86_400;
 
 /// 낮을수록 나쁜 열. 1시간 요약의 worst에 낮은 쪽 5% 지점을 적는다. 나머지는 높은 쪽 5% 지점이다.
 const LOW_IS_WORSE: [&str; 4] = ["clock", "limit_pct", "free_mb", "disk_free_mb"];
@@ -414,6 +417,8 @@ impl Store {
     pub fn summarize(&mut self) -> Result<()> {
         let today = self.today()?;
         let from = self.meta("summarized").unwrap_or(0);
+        let kept = self.step();
+        let step = kept.min(3600);
         // 읽은 뒤에 쓰기 시작하면 그사이 다른 쪽이 썼을 때 기다리지 않고 실패한다.
         let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut days: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
@@ -426,9 +431,13 @@ impl Store {
                 for (n, value) in sample.iter_mut().enumerate() {
                     *value = row.get(n + 2)?;
                 }
-                hours.entry(row.get::<_, i64>(1)? / 3600 * 3600).or_default().push(sample);
+                hours.entry(row.get::<_, i64>(1)? / step * step).or_default().push(sample);
                 days.entry(row.get(0)?).or_default().push(sample);
             }
+        }
+        // 간격을 바꾼 날에 두 간격의 값이 겹치지 않게 다시 셀 부분을 비운다.
+        if let Some(first) = hours.keys().next() {
+            tx.execute("DELETE FROM hours WHERE at>=?1", [first / 3600 * 3600])?;
         }
         for (at, samples) in &hours {
             for (n, name) in COLUMNS.iter().enumerate() {
@@ -438,16 +447,16 @@ impl Store {
         }
         if let Some(first) = hours.keys().next() {
             // 다시 셀 때 순위에서 빠진 프로그램이 남지 않게 비우고 넣는다. 상위에 들지 않은 분은 0으로 보고 평균을 낸다.
-            tx.execute("DELETE FROM hour_processes WHERE at>=?1", [first])?;
+            tx.execute("DELETE FROM hour_processes WHERE at>=?1", [first / 3600 * 3600])?;
             tx.execute(
-                "INSERT INTO hour_processes SELECT h, name, round(cpu*1.0/n), memory, round(io*1.0/n) FROM
-                   (SELECT at/3600*3600 AS h, name, sum(cpu) AS cpu, max(memory) AS memory, sum(io) AS io,
-                      row_number() OVER (PARTITION BY at/3600 ORDER BY sum(cpu) DESC) AS by_cpu,
-                      row_number() OVER (PARTITION BY at/3600 ORDER BY max(memory) DESC) AS by_memory,
-                      row_number() OVER (PARTITION BY at/3600 ORDER BY sum(io) DESC) AS by_io
+                &format!("INSERT INTO hour_processes SELECT h, name, round(cpu*1.0/n), memory, round(io*1.0/n) FROM
+                   (SELECT at/{step}*{step} AS h, name, sum(cpu) AS cpu, max(memory) AS memory, sum(io) AS io,
+                      row_number() OVER (PARTITION BY at/{step} ORDER BY sum(cpu) DESC) AS by_cpu,
+                      row_number() OVER (PARTITION BY at/{step} ORDER BY max(memory) DESC) AS by_memory,
+                      row_number() OVER (PARTITION BY at/{step} ORDER BY sum(io) DESC) AS by_io
                     FROM processes WHERE at>=?1 GROUP BY h, name)
-                   JOIN (SELECT at/3600*3600 AS g, count(*) AS n FROM samples WHERE at>=?1 GROUP BY g) ON g=h
-                 WHERE by_cpu<=5 OR by_memory<=3 OR by_io<=2",
+                   JOIN (SELECT at/{step}*{step} AS g, count(*) AS n FROM samples WHERE at>=?1 GROUP BY g) ON g=h
+                 WHERE by_cpu<=5 OR by_memory<=3 OR by_io<=2"),
                 [first],
             )?;
         }
@@ -504,11 +513,9 @@ impl Store {
         for table in ["samples", "processes"] {
             tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - KEEP_SAMPLES])?;
         }
-        // 값이 없으면 1시간 요약을 계속 보관한다. 하루 요약은 언제나 남긴다.
-        let keep: Option<i64> = tx.query_row("SELECT value FROM meta WHERE key='keep_hours'", [], |r| r.get(0)).optional()?;
-        if let Some(days) = keep {
+        if kept == DAILY {
             for table in ["hours", "hour_processes"] {
-                tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - days * 86_400])?;
+                tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - KEEP_SAMPLES])?;
             }
         }
         tx.commit()?;
@@ -518,6 +525,10 @@ impl Store {
         while rows.next()?.is_some() {}
         drop(rows);
         self.0.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+    }
+
+    fn step(&self) -> i64 {
+        self.meta("step").filter(|s| STEPS.contains(s)).unwrap_or(3600)
     }
 
     fn today(&self) -> Result<i64> {
@@ -547,12 +558,17 @@ impl Store {
         query.query_map(values, row)?.collect()
     }
 
-    /// 1시간 요약에서 화면의 항목별로 (시각, 값)을 읽는다.
-    fn hourly(&self, from: i64, to: i64) -> Result<BTreeMap<&'static str, Vec<(i64, f64)>>> {
+    /// 요약에서 화면의 항목별로 (시각, 값)을 읽는다. 더 촘촘히 남긴 값은 step초마다 하나로 줄인다.
+    fn hourly(&self, from: i64, to: i64, step: i64) -> Result<BTreeMap<&'static str, Vec<(i64, f64)>>> {
         FINE.iter()
             .map(|(id, _, name, column)| {
-                let mut query = self.0.prepare(&format!("SELECT at, {column} FROM hours WHERE at>=?1 AND at<?2 AND metric=?3 ORDER BY at"))?;
-                let points = query.query_map(params![from, to, name], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?;
+                let value = match *column {
+                    "high" => "max(high)",
+                    "low" => "min(low)",
+                    _ => "sum(mean*minutes)/sum(minutes)",
+                };
+                let mut query = self.0.prepare(&format!("SELECT at/?4*?4 AS t, {value} FROM hours WHERE at>=?1 AND at<?2 AND metric=?3 GROUP BY t ORDER BY t"))?;
+                let points = query.query_map(params![from, to, name, step], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?;
                 Ok((*id, points))
             })
             .collect()
@@ -573,14 +589,14 @@ impl Store {
                 list.push((name, cpu));
             }
         }
-        Ok(json!({ "metrics": self.hourly(from, to)?, "programs": programs }))
+        Ok(json!({ "metrics": self.hourly(from, to, 600)?, "programs": programs }))
     }
 
     /// 성능 화면에 보낼 모든 것
     pub fn view(&self) -> Result<Value> {
         let today = self.today()?;
         let mut hours: BTreeMap<&str, Vec<(i64, f64)>> = BTreeMap::new();
-        let mut week = self.hourly(now() - 7 * 86_400, i64::MAX)?;
+        let mut week = self.hourly(now() - 7 * 86_400, i64::MAX, 3600)?;
         for (id, value, ..) in FINE {
             let sql = format!("SELECT at/600*600 AS t, {value} AS v FROM samples WHERE at>?1 GROUP BY t HAVING v IS NOT NULL ORDER BY t");
             let mut query = self.0.prepare(&sql)?;
@@ -610,7 +626,7 @@ impl Store {
             .collect::<Result<_>>()?;
         let bench: Option<(i64, f64)> = self.0.query_row("SELECT at, load FROM benches ORDER BY at DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let since: Option<i64> = self.0.query_row("SELECT min(day) FROM days WHERE metric='on_min'", [], |r| r.get(0))?;
-        Ok(json!({ "today": today, "since": since, "keep": self.meta("keep_hours").unwrap_or(0), "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("1", [])? }))
+        Ok(json!({ "today": today, "since": since, "step": self.step(), "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("1", [])? }))
     }
 }
 
@@ -687,12 +703,19 @@ mod tests {
         assert_eq!((&last["metrics"]["cpu"], &last["programs"][recent.to_string()]), (&json!([[recent, 50.0]]), &json!([["game.exe", 25.0]])));
         let worst = |metric: &str| store.0.query_row("SELECT low, high, worst, minutes FROM hours WHERE at=?1 AND metric=?2", params![recent, metric], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?, r.get::<_, i64>(3)?))).unwrap();
         assert_eq!((worst("cpu"), worst(BUSY_CLOCK)), ((10.0, 90.0, 90.0, 10), (100.0, 100.0, 100.0, 5)));
-        // 보관 기간을 줄이면 1시간 요약만 지워지고 하루 요약은 남는다.
-        store.set_meta("keep_hours", Some(30)).unwrap();
+        // 10분으로 바꾸면 다시 센 날에 1시간 값이 섞이지 않는다.
+        store.set_meta("step", Some(600)).unwrap();
+        store.set_meta("summarized", Some(today - 1)).unwrap();
+        store.add_sample(recent + 900, &sample(30.0, 100.0), &[]).unwrap();
+        store.summarize().unwrap();
+        assert_eq!(store.hours_of(today - 1).unwrap()["metrics"]["cpu"], json!([[recent, 50.0], [recent + 600, 30.0]]));
+        // 하루로 바꾸면 7일이 지난 시간별 값만 지워지고 하루 요약은 남는다.
+        store.set_meta("step", Some(DAILY)).unwrap();
         store.summarize().unwrap();
         assert_eq!(store.hours_of(today - 40).unwrap()["programs"], json!({}));
-        assert_eq!(store.hours_of(today - 1).unwrap()["metrics"]["cpu"], json!([[recent, 50.0]]));
-        assert_eq!((day_value(&store, "clock", today - 40), store.view().unwrap()["keep"].as_i64()), (Some(110.0), Some(30)));
+        // 최근 7일 안에서 이미 센 값은 그대로 둔다.
+        assert_eq!(store.hours_of(today - 1).unwrap()["metrics"]["cpu"].as_array().unwrap().len(), 2);
+        assert_eq!((day_value(&store, "clock", today - 40), store.view().unwrap()["step"].as_i64()), (Some(110.0), Some(DAILY)));
         assert_eq!(store.0.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 

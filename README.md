@@ -56,13 +56,13 @@ The performance view appears only on Windows. It is off at first. `Turn on colle
 
 | What is collected | When | Kept for |
 | --- | --- | --- |
-| CPU usage and clock, memory, disk response time, GPU temperature, names of the busiest programs | Every minute | 7 days; hourly and daily summaries stay |
+| CPU usage and clock, memory, disk response time, GPU temperature, names of the busiest programs | Every minute | 7 days; summaries (hourly unless you change it) and daily values stay |
 | Speed tests: one core, all cores for 2 minutes, disk read and write | Once a day | Indefinitely |
 | App crashes, unexpected shutdowns, Windows updates, stability score | Every 6 hours; the first run also imports what Windows has kept | Indefinitely |
 | Changes in app and driver versions, startup entries, power mode and cache size | Once a day | Indefinitely |
 | SSD temperature and life, boot time | Every hour; turned on separately | Indefinitely |
 
-Hourly summaries keep the average, lowest, highest and worst 5% point of each value, along with the busiest programs of that hour. Pick a day in the details of a value to see it by hour. With the PC on all day, the history grows by about 10 MB a year; with the collector and one-minute values, the first year takes about 20 MB. `Keep for` limits hourly summaries to 3 years or 1 year, which brings ten years of history from about 110 MB down to about 45 or 25 MB. Daily summaries always stay.
+Hourly summaries keep the average, lowest, highest and worst 5% point of each value, along with the busiest programs of that hour. Pick a day in the details of a value to see it by hour. With the PC on all day, the history grows by about 10 MB a year; with the collector and one-minute values, the first year takes about 20 MB. `Detail`, chosen when you turn collection on and changeable later, sets how closely history older than 7 days is kept: every 10 minutes (about 55 MB a year), every hour (the default, about 10 MB) or every day (about 1 MB).
 
 The speed test runs only when you have been away for more than 10 minutes, the CPU and GPU are idle, the PC is plugged in, and no app is full screen. Any input stops it and that result is discarded. Each test writes and deletes a 128 MB file, about 47 GB a year. `Test speed now` runs it right away.
 

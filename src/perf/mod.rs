@@ -17,8 +17,16 @@ const BENCH: &str = r"Local\KnollBench";
 
 /// 화면이 부탁할 수 있는 일은 여기 적힌 것뿐이다.
 pub fn command(name: &str) -> Result<(), String> {
+    // 수집을 켜거나 간격을 바꾸는 부탁에는 고른 간격이 붙는다.
+    if let Some((name, step)) = name.split_once(':') {
+        let step = step.parse().ok().filter(|s| store::STEPS.contains(s)).ok_or(tr("알 수 없는 명령입니다.", "Unknown command."))?;
+        return match name {
+            "on" => switch::turn_on().and_then(|()| keep(step)),
+            "step" => keep(step),
+            _ => Err(tr("알 수 없는 명령입니다.", "Unknown command.").into()),
+        };
+    }
     match name {
-        "on" => switch::turn_on(),
         "off" => switch::turn_off(),
         "admin-on" => switch::admin(true),
         "admin-off" => switch::admin(false),
@@ -27,9 +35,6 @@ pub fn command(name: &str) -> Result<(), String> {
             collector::measure(&Store::open(&folder).map_err(|e| e.to_string())?, &folder, &|| false)
         }
         "clear" => clear(),
-        "keep:0" => keep(None),
-        "keep:1095" => keep(Some(1095)),
-        "keep:365" => keep(Some(365)),
         _ => Err(tr("알 수 없는 명령입니다.", "Unknown command.").into()),
     }
 }
@@ -42,11 +47,11 @@ pub fn hours(day: i64) -> Value {
     store::folder().and_then(|f| Store::open(&f).and_then(|s| s.hours_of(day)).ok()).unwrap_or_default()
 }
 
-/// 1시간 요약을 보관할 날수를 정하고, 그보다 오래된 것을 바로 지운다.
-fn keep(days: Option<i64>) -> Result<(), String> {
+/// 오래 남길 기록의 간격을 정하고 바로 적용한다.
+fn keep(step: i64) -> Result<(), String> {
     let folder = store::folder().ok_or(tr("사용자 폴더를 찾지 못했습니다.", "Could not find the user folder."))?;
     let set = Store::open(&folder).and_then(|mut store| {
-        store.set_meta("keep_hours", days)?;
+        store.set_meta("step", Some(step))?;
         store.summarize()
     });
     set.map_err(|e| e.to_string())

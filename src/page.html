@@ -199,7 +199,9 @@ dialog .fold { display: flex; align-items: center; gap: 6px; height: 28px; margi
 dialog .fold:hover { background: var(--hover); color: var(--ink); }
 dialog ul { margin-top: var(--s2); padding-left: var(--s4); line-height: 1.5; }
 dialog pre { margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--chrome); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-all; }
-dialog .choices { margin-top: var(--s4); border-top: 1px solid var(--line); }
+dialog h3 { margin-top: var(--s4); font: 500 12px/16px var(--font-ui); color: var(--muted); }
+dialog .choices + .caption { margin-top: var(--s2); }
+dialog .choices { margin-top: var(--s2); border-top: 1px solid var(--line); }
 dialog .choices label { display: grid; grid-template-columns: 16px 1fr auto; gap: var(--s3); align-items: center; height: 40px; border-bottom: 1px solid var(--line); cursor: pointer; }
 dialog .choices input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
 dialog .actions { justify-content: flex-end; margin-top: var(--s6); }
@@ -833,7 +835,7 @@ function drawPerf() {
   if (d.size) buttons.append(perfButton(L('지금 속도 재기', 'Test speed now'), 'measure'));
   if (d.on || d.admin) buttons.append(d.admin ? perfButton(L('SSD와 부팅 기록 끄기', 'Turn off SSD and boot records'), 'admin-off') : perfButton(L('SSD와 부팅 기록 켜기', 'Turn on SSD and boot records'), 'admin-on'));
   if (d.metrics) {
-    const b = el('button', 'action', L('보관 기간', 'Keep for')); b.type = 'button'; b.disabled = d.measuring; b.onclick = askKeep; buttons.append(b);
+    const b = el('button', 'action', L('기록 간격', 'Detail')); b.type = 'button'; b.disabled = d.measuring; b.onclick = askStep; buttons.append(b);
   }
   if (!d.on && d.size) buttons.append(perfButton(L('기록 지우기', 'Delete history'), 'clear', true));
   bar.append(text, ...(facts ? [el('p', 'caption', facts)] : []));
@@ -876,11 +878,11 @@ function dayHours(m) {
   if (perfDay?.data) {
     const points = perfDay.data.metrics[m.id] ?? [], table = el('table'), body = el('tbody');
     for (const [at, v] of points) {
-      const r = el('tr'), h = el('th', '', new Date(at * 1000).toLocaleTimeString(LOCALE, { hour: 'numeric', hourCycle: EN ? 'h12' : 'h23' })), busy = (perfDay.data.programs[at] ?? []).map(([name, cpu]) => `${name} ${cpu.toFixed(1)}%`), top = el('td', 'caption clip', busy[0]);
+      const r = el('tr'), h = el('th', '', new Date(at * 1000).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit', hourCycle: EN ? 'h12' : 'h23' })), busy = (perfDay.data.programs[at] ?? []).map(([name, cpu]) => `${name} ${cpu.toFixed(1)}%`), top = el('td', 'caption clip', busy[0]);
       top.title = busy.join('\n');
       h.scope = 'row'; r.append(h, el('td', '', amount(m, v)), top); body.append(r);
     }
-    table.append(el('caption', 'caption', L('시각, 값, CPU를 많이 쓴 프로그램', 'Hour, value, programs using the most CPU')), body);
+    table.append(el('caption', 'caption', L('시각, 값, CPU를 많이 쓴 프로그램', 'Time, value, programs using the most CPU')), body);
     box.append(points.length ? table : el('p', 'caption', L('이 날에는 시간별 기록이 없습니다.', 'No hourly records for this day.')));
   }
   return box;
@@ -910,10 +912,9 @@ const PERF = {
   on: [L('성능 수집 켜기', 'Turn on performance collection'), L('수집 켜기', 'Turn on collection'), [L('이 PC에만 저장하며 언제든 끌 수 있습니다.', 'Stays on this PC. You can turn it off at any time.'), [
       [L('기록', 'Records'), L('1분마다 PC 상태와 자원을 많이 쓴 프로그램 이름', 'PC state and the names of the busiest programs, every minute')],
       [L('속도 측정', 'Speed test'), L('하루 한 번, 자리를 비웠을 때 2분', '2 minutes once a day, while you are away')],
-      [L('용량', 'Size'), L('첫해 약 20MB, 그 뒤 해마다 약 10MB', 'About 20 MB in the first year, then about 10 MB a year')],
       [L('실행', 'Runs'), L('로그인할 때 자동으로', 'At sign-in')]]],
     L('추가하는 것\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (기록)\nHKCU\\...\\CurrentVersion\\Run의 "Knoll collector"', 'What it adds\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (history)\n"Knoll collector" in HKCU\\...\\CurrentVersion\\Run'),
-    [L('CPU, 메모리, 디스크, GPU의 1분 값은 7일 뒤에 지우고 1시간 요약과 하루 요약은 계속 보관합니다. 1시간 요약의 보관 기간은 켠 뒤에 바꿀 수 있습니다. Windows에 남은 지난 오류와 업데이트 기록도 가져옵니다.', 'One-minute values for CPU, memory, disk and GPU are deleted after 7 days. Hourly and daily summaries are kept. You can change how long hourly summaries stay after turning it on. It also imports past errors and updates that Windows has kept.'), L('하루 한 번, 10분 넘게 자리를 비웠을 때 2분 동안 속도를 잽니다. 돌아오면 바로 멈춥니다. 잴 때마다 시험 파일 128MB를 썼다가 지웁니다.', 'Once a day, after you have been away for more than 10 minutes, it tests speed for 2 minutes. It stops as soon as you return. Each test writes and deletes a 128 MB file.')]],
+    [L('CPU, 메모리, 디스크, GPU의 1분 값은 7일 뒤에 지우고, 고른 간격의 요약과 하루 요약은 계속 보관합니다. 간격은 켠 뒤에도 바꿀 수 있습니다. 수집기와 최근 7일 기록이 따로 약 10MB를 씁니다. Windows에 남은 지난 오류와 업데이트 기록도 가져옵니다.', 'One-minute values for CPU, memory, disk and GPU are deleted after 7 days. Summaries at the detail you choose and daily summaries are kept. You can change the detail later. The collector and the last 7 days take about 10 MB more. It also imports past errors and updates that Windows has kept.'), L('하루 한 번, 10분 넘게 자리를 비웠을 때 2분 동안 속도를 잽니다. 돌아오면 바로 멈춥니다. 잴 때마다 시험 파일 128MB를 썼다가 지웁니다.', 'Once a day, after you have been away for more than 10 minutes, it tests speed for 2 minutes. It stops as soon as you return. Each test writes and deletes a 128 MB file.')]],
   off: [L('성능 수집 끄기', 'Turn off performance collection'), L('수집 끄기', 'Turn off collection'), [L('수집기를 멈추고 자동 실행 등록과 수집기 파일을 지웁니다. 모아 둔 기록은 남깁니다.', 'Stops the collector and deletes its startup entry and file. The history is kept.'), L('꺼 둔 동안의 값은 나중에 채울 수 없습니다.', 'Values missed while it is off cannot be filled in later.')]],
   measure: [L('지금 속도 재기', 'Test speed now'), L('재기', 'Test'), [L('2분 남짓 CPU를 모두 쓰고 시험 파일 128MB를 썼다가 지웁니다. 그동안 PC가 느려지고 팬 소리가 커질 수 있습니다.', 'Uses the whole CPU for a little over 2 minutes, then writes and deletes a 128 MB file. The PC may slow down and the fans may get louder.'), L('다른 프로그램이 바쁘면 값이 낮게 나옵니다. 정확히 재려면 게임이나 무거운 작업을 먼저 끝내세요.', 'Results are lower when other programs are busy. For an accurate test, close games and heavy work first.')]],
   'admin-on': [L('SSD와 부팅 기록 켜기', 'Turn on SSD and boot records'), L('켜기', 'Turn on'), [L('관리자 권한이 있어야 읽을 수 있는 값을 더합니다.', 'Adds values that can be read only with administrator rights.'), [
@@ -924,18 +925,24 @@ const PERF = {
   'admin-off': [L('SSD와 부팅 기록 끄기', 'Turn off SSD and boot records'), L('끄기', 'Turn off'), [L('예약 작업과 Program Files\\Knoll 폴더의 파일을 지웁니다. 모아 둔 기록은 남깁니다. Windows 승인 창이 한 번 나옵니다.', 'Deletes the scheduled task and the files in Program Files\\Knoll. The history is kept. Windows asks for approval once.')]],
   clear: [L('성능 기록 지우기', 'Delete performance history'), L('기록 지우기', 'Delete history'), [L('지금까지 모은 성능 기록을 휴지통으로 옮깁니다. 평소 값도 사라지므로 다시 켜면 기준부터 새로 모읍니다.', 'Moves all performance history to the Recycle Bin. The usual values go with it, so collection starts learning again from the beginning.')], '%LOCALAPPDATA%\\Knoll\\perf.db'],
 };
-function askKeep() {
-  const box = el('div', 'choices');
-  let days = perfData.keep;
-  box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', L('보관 기간', 'Keep for'));
-  box.append(...[[0, L('계속', 'Forever'), L('10년이면 약 110MB', 'About 110 MB after 10 years')], [1095, L('3년', '3 years'), L('10년이면 약 45MB', 'About 45 MB after 10 years')], [365, L('1년', '1 year'), L('10년이면 약 25MB', 'About 25 MB after 10 years')]].map(([value, name, size]) => {
+// 7일이 지난 기록을 남길 간격을 고르는 줄. 고른 값은 stepPicked에 둔다.
+let stepPicked = 3600;
+function stepChoices() {
+  const box = el('div', 'choices'), name = L('오래 남길 기록의 간격', 'Detail to keep long term');
+  stepPicked = perfData.step ?? 3600;
+  box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', name);
+  box.append(...[[600, L('10분마다', 'Every 10 minutes'), L('1년에 약 55MB', 'About 55 MB a year')], [3600, L('1시간마다 (추천)', 'Every hour (recommended)'), L('1년에 약 10MB', 'About 10 MB a year')], [86400, L('하루마다', 'Every day'), L('1년에 약 1MB', 'About 1 MB a year')]].map(([value, name, size]) => {
     const row = el('label'), input = el('input');
-    input.type = 'radio'; input.name = 'keep'; input.checked = value === days; input.onchange = () => { days = value; };
+    input.type = 'radio'; input.name = 'step'; input.checked = value === stepPicked; input.onchange = () => { stepPicked = value; };
     row.append(input, el('span', '', name), el('span', 'caption', size));
     return row;
   }));
+  // 지울 기록이 있을 때만 알린다.
+  return [el('h3', '', name), box, ...(perfData.metrics ? [el('p', 'caption', L('하루마다로 바꾸면 7일이 지난 시간별 기록을 지우며 되돌릴 수 없습니다.', 'Choosing every day deletes hourly history older than 7 days. This cannot be undone.'))] : [])];
+}
+function askStep() {
   perfError = '';
-  confirmBox(L('1시간 요약 보관 기간', 'How long to keep hourly summaries'), [el('p', '', L('기간이 지난 1시간 요약은 지우며 되돌릴 수 없습니다. 하루 요약은 언제나 남아 긴 추이는 계속 볼 수 있습니다.', 'Older hourly summaries are deleted and cannot be restored. Daily summaries always stay, so long-term trends remain.')), box], L('저장', 'Save'), false, () => `perf:keep:${days}`);
+  confirmBox(L('기록 간격', 'Detail'), [el('p', '', L('최근 7일은 언제나 1분마다 남깁니다. 바꾼 간격은 새 기록부터 적용합니다.', 'The last 7 days are always kept by the minute. A new setting applies to new records.')), ...stepChoices()], L('저장', 'Save'), false, () => `perf:step:${stepPicked}`);
 }
 function askPerf(name) {
   const [title, label, texts, list, more] = PERF[name], pre = list ? [el('pre', '', list)] : [], box = el('div');
@@ -947,8 +954,9 @@ function askPerf(name) {
     return facts;
   });
   if (more) { box.append(...more.map((t) => el('p', '', t)), ...pre); body.push(foldButton(`ask ${name}`, box, L('자세히', 'Details')), box); } else body.push(...pre);
+  if (name === 'on') body.splice(2, 0, ...stepChoices());
   perfError = '';
-  confirmBox(title, body, label, name === 'clear', `perf:${name}`);
+  confirmBox(title, body, label, name === 'clear', () => name === 'on' ? `perf:on:${stepPicked}` : `perf:${name}`);
   // 재는 동안 다른 화면을 볼 수 있게 확인 창은 바로 닫는다.
   if (name === 'measure') $('ask').querySelectorAll('.actions button')[1].onclick = () => { $('ask').close(); perfData.measuring = true; draw(); window.ipc.postMessage('perf:measure'); };
 }
