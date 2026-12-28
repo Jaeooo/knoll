@@ -59,7 +59,7 @@ const FAULTS: &str = "'shutdown','bluescreen','hardware','graphics','disk'";
 const CHANGES: &str = "'update','driver','app','startup','folder','windows','power'";
 
 pub fn folder() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Sift"))
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Knoll"))
 }
 
 pub fn now() -> i64 {
@@ -409,7 +409,7 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new(name: &str) -> Self {
-            Self(std::env::temp_dir().join(format!("sift-perf-{name}-{}", std::process::id())))
+            Self(std::env::temp_dir().join(format!("knoll-perf-{name}-{}", std::process::id())))
         }
     }
     impl Drop for Temp {

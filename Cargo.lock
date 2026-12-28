@@ -1142,6 +1142,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "knoll"
+version = "0.2.0"
+dependencies = [
+ "base64 0.22.1",
+ "memchr",
+ "png",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tao",
+ "toml",
+ "trash",
+ "windows",
+ "windows-registry",
+ "winresource",
+ "wry",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1886,25 +1905,6 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-
-[[package]]
-name = "sift"
-version = "0.2.0"
-dependencies = [
- "base64 0.22.1",
- "memchr",
- "png",
- "rusqlite",
- "serde",
- "serde_json",
- "tao",
- "toml",
- "trash",
- "windows",
- "windows-registry",
- "winresource",
- "wry",
-]
 
 [[package]]
 name = "simd-adler32"

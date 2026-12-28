@@ -91,7 +91,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn unlink_keeps_the_original_and_refuses_real_folders() {
-        let root = std::env::temp_dir().join(format!("sift-unlink-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("knoll-unlink-{}", std::process::id()));
         let (original, link) = (root.join("original"), root.join("link"));
         fs::create_dir_all(&original).unwrap();
         fs::write(original.join("SKILL.md"), "내용").unwrap();

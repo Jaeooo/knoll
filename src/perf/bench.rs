@@ -132,7 +132,7 @@ fn disk(folder: &Path, megabytes: usize, stop: &(dyn Fn() -> bool + Sync)) -> Op
     let bytes = unsafe { std::slice::from_raw_parts_mut(pages.as_mut_ptr().cast::<u8>(), pages.len() * 4096) };
     // 도중에 꺼져도 남지 않게 닫힐 때 Windows가 지운다.
     let flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_DELETE_ON_CLOSE;
-    let path = folder.join("sift-bench.tmp");
+    let path = folder.join("knoll-bench.tmp");
     let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(true).custom_flags(flags.0).open(path).ok()?;
     let start = Instant::now();
     for _ in 0..megabytes {
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn scores_and_stops() {
         let plan = Plan { single: Duration::from_millis(200), all: Duration::from_millis(600), window: Duration::from_millis(200), file_mb: 4 };
-        let folder = std::env::temp_dir().join(format!("sift-bench-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("knoll-bench-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let score = run(&plan, &folder, &|| false).unwrap();
         println!("{score:?}");

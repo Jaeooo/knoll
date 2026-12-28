@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'; img-src data:">
-<title>Sift</title>
+<title>Knoll</title>
 <style>
 /* 값과 쓰임은 DESIGN.md에 적는다. */
 @font-face { font-family: "Pretendard Variable"; src: url("/font.woff2") format("woff2"); font-weight: 45 920; }
@@ -718,13 +718,13 @@ function showMetric(m) {
 const PERF = {
   on: ['성능 수집 켜기', '수집 켜기', ['1분마다 CPU, 메모리, 디스크, GPU 상태와 자원을 많이 쓴 프로그램의 이름을 이 PC에만 기록합니다. Windows에 남은 지난 오류와 업데이트 기록도 가져옵니다.',
     '하루 한 번, 10분 넘게 자리를 비웠을 때 2분 동안 속도를 잽니다. 돌아오면 바로 멈춥니다. 잴 때마다 시험 파일 128MB를 썼다가 지웁니다.', '창을 닫아도 계속되며 로그인할 때 자동으로 실행됩니다. 언제든 끌 수 있습니다.'],
-    '추가하는 것\n%LOCALAPPDATA%\\Sift\\sift-collector.exe\n%LOCALAPPDATA%\\Sift\\perf.db (기록)\nHKCU\\...\\CurrentVersion\\Run의 "Sift 성능 수집"'],
+    '추가하는 것\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (기록)\nHKCU\\...\\CurrentVersion\\Run의 "Knoll 성능 수집"'],
   off: ['성능 수집 끄기', '수집 끄기', ['수집기를 멈추고 자동 실행 등록과 수집기 파일을 지웁니다. 모아 둔 기록은 남깁니다.', '꺼 둔 동안의 값은 나중에 채울 수 없습니다.']],
   measure: ['지금 속도 재기', '재기', ['2분 남짓 CPU를 모두 쓰고 시험 파일 128MB를 썼다가 지웁니다. 그동안 PC가 느려지고 팬 소리가 커질 수 있습니다.', '다른 프로그램이 바쁘면 값이 낮게 나옵니다. 정확히 재려면 게임이나 무거운 작업을 먼저 끝내세요.']],
-  'admin-on': ['SSD와 부팅 기록 켜기', '켜기', ['SSD 온도와 수명, 부팅 시간은 관리자 권한이 있어야 읽을 수 있습니다. 다음에 나오는 Windows 승인 창에서 한 번 허용하면 됩니다.', '한 시간마다 두 가지를 읽기만 하는 작업을 등록합니다. Sift 창과 수집기는 계속 일반 권한으로 실행됩니다.'],
-    '추가하는 것\nC:\\Program Files\\Sift\\hardware.ps1\n예약 작업 "Sift hardware" (SYSTEM, 한 시간마다)'],
-  'admin-off': ['SSD와 부팅 기록 끄기', '끄기', ['예약 작업과 Program Files\\Sift 폴더의 파일을 지웁니다. 모아 둔 기록은 남깁니다. Windows 승인 창이 한 번 나옵니다.']],
-  clear: ['성능 기록 지우기', '기록 지우기', ['지금까지 모은 성능 기록을 휴지통으로 옮깁니다. 평소 값도 사라지므로 다시 켜면 기준부터 새로 모읍니다.'], '%LOCALAPPDATA%\\Sift\\perf.db'],
+  'admin-on': ['SSD와 부팅 기록 켜기', '켜기', ['SSD 온도와 수명, 부팅 시간은 관리자 권한이 있어야 읽을 수 있습니다. 다음에 나오는 Windows 승인 창에서 한 번 허용하면 됩니다.', '한 시간마다 두 가지를 읽기만 하는 작업을 등록합니다. Knoll 창과 수집기는 계속 일반 권한으로 실행됩니다.'],
+    '추가하는 것\nC:\\Program Files\\Knoll\\hardware.ps1\n예약 작업 "Knoll hardware" (SYSTEM, 한 시간마다)'],
+  'admin-off': ['SSD와 부팅 기록 끄기', '끄기', ['예약 작업과 Program Files\\Knoll 폴더의 파일을 지웁니다. 모아 둔 기록은 남깁니다. Windows 승인 창이 한 번 나옵니다.']],
+  clear: ['성능 기록 지우기', '기록 지우기', ['지금까지 모은 성능 기록을 휴지통으로 옮깁니다. 평소 값도 사라지므로 다시 켜면 기준부터 새로 모읍니다.'], '%LOCALAPPDATA%\\Knoll\\perf.db'],
 };
 function askPerf(name) {
   const [title, label, texts, list] = PERF[name];
@@ -748,7 +748,7 @@ setInterval(() => { if (tab === 'perf' && !document.hidden && !perfData?.measuri
 
 // Rust에서 하던 일이 비정상으로 끝나면 불린다. 다시 할 수 있는 상태로 돌려놓는다.
 function crashed() {
-  const text = '처리하는 중에 오류가 났습니다. 다시 읽어 주세요. 자세한 내용은 %LOCALAPPDATA%\\Sift\\sift.log에 있습니다.';
+  const text = '처리하는 중에 오류가 났습니다. 다시 읽어 주세요. 자세한 내용은 %LOCALAPPDATA%\\Knoll\\knoll.log에 있습니다.';
   $('refresh').disabled = false; $('when').textContent = '오류가 났습니다';
   if (usageState === 'reading') usageState = '';
   if (perfData?.measuring) { perfData.measuring = false; perfError = text; }

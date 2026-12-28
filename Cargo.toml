@@ -1,5 +1,5 @@
 [package]
-name = "sift"
+name = "knoll"
 version = "0.2.0"
 edition = "2024"
 description = "내 PC에 무엇이 있고, 무엇이 바뀌었고, 언제부터 느려졌는지 보여 주는 앱"

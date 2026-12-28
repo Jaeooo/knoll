@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn repository_joins_subfolders_and_agent_worktrees() {
-        let root = env::temp_dir().join(format!("sift-repository-{}", std::process::id()));
+        let root = env::temp_dir().join(format!("knoll-repository-{}", std::process::id()));
         fs::create_dir_all(root.join("app/.git")).unwrap();
         let app = root.join("app").display().to_string();
         let found = ["src/deep", ".claude/worktrees/agent-1", ""].map(|p| repository(&Path::new(&app).join(p).display().to_string()));
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn counts_each_response_once() {
-        let root = env::temp_dir().join(format!("sift-usage-{}", std::process::id()));
+        let root = env::temp_dir().join(format!("knoll-usage-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let claude = |id: &str, cwd: &str, output: u64| {
             format!(r#"{{"cwd":"{cwd}","timestamp":"2026-12-26T00:00:00Z","message":{{"id":"{id}","model":"m","usage":{{"input_tokens":1,"cache_read_input_tokens":10,"output_tokens":{output}}}}}}}"#)

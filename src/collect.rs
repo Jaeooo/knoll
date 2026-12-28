@@ -93,7 +93,7 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
     warnings.extend(apps.warnings);
     warnings.extend(packages.warnings);
     #[cfg(windows)]
-    let system = system.join().unwrap_or_else(|_| Err("읽는 중에 오류가 났습니다. 자세한 내용은 sift.log에 있습니다.".into())).unwrap_or_else(|e| {
+    let system = system.join().unwrap_or_else(|_| Err("읽는 중에 오류가 났습니다. 자세한 내용은 knoll.log에 있습니다.".into())).unwrap_or_else(|e| {
         warnings.push(format!("자동 실행, 포트, 환경변수: {e}"));
         Default::default()
     });
@@ -208,7 +208,7 @@ fn finish(mut command: Command, limit: Duration) -> Result<Output, String> {
 /// 한 분류를 읽다가 멈춰도 나머지는 보이도록 빈 값과 경고로 바꾼다.
 fn joined<T: Default>(result: thread::Result<T>, what: &str, warnings: &mut Vec<String>) -> T {
     result.unwrap_or_else(|_| {
-        warnings.push(format!("{what}: 읽는 중에 오류가 났습니다. 자세한 내용은 sift.log에 있습니다."));
+        warnings.push(format!("{what}: 읽는 중에 오류가 났습니다. 자세한 내용은 knoll.log에 있습니다."));
         T::default()
     })
 }
@@ -230,7 +230,7 @@ pub fn tool_within(limit: Duration, name: &str, args: &[&str]) -> Option<Result<
     Some(run_within(limit, file, args))
 }
 
-/// Windows에 든 프로그램의 전체 경로. 이름만 쓰면 Sift 옆에 놓인 같은 이름의 파일이 먼저 실행된다.
+/// Windows에 든 프로그램의 전체 경로. 이름만 쓰면 Knoll 옆에 놓인 같은 이름의 파일이 먼저 실행된다.
 #[cfg(windows)]
 pub fn system32(name: &str) -> PathBuf {
     use std::os::windows::ffi::OsStringExt;
@@ -956,7 +956,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn slow_commands_are_ended_with_their_children() {
-        let file = env::temp_dir().join(format!("sift-late-{}.txt", std::process::id()));
+        let file = env::temp_dir().join(format!("knoll-late-{}.txt", std::process::id()));
         let mut command = Command::new("cmd");
         // 바깥 cmd를 끝내도 안쪽 cmd가 살아 있으면 파일이 생긴다.
         command.args(["/C", "cmd /C ping -n 4 127.0.0.1 >nul & cmd /C echo x>"]).arg(&file);
@@ -975,7 +975,7 @@ mod tests {
 
     #[test]
     fn finds_projects_and_skips_dependencies() {
-        let root = env::temp_dir().join(format!("sift-test-{}", std::process::id()));
+        let root = env::temp_dir().join(format!("knoll-test-{}", std::process::id()));
         for dir in ["repo/.git", "repo/node_modules/dep/.git", "plain/node_modules", "plain/.venv", "empty/target", "repo/nested/.git", "repo/module", "repo/part", "tree", "plain/sub", "empty"] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
@@ -1004,7 +1004,7 @@ mod tests {
 
     #[test]
     fn size_leaves_out_apps_inside_another_app() {
-        let root = env::temp_dir().join(format!("sift-size-{}", std::process::id()));
+        let root = env::temp_dir().join(format!("knoll-size-{}", std::process::id()));
         fs::create_dir_all(root.join("Game")).unwrap();
         fs::write(root.join("client"), "12345").unwrap();
         fs::write(root.join("Game/data"), "123").unwrap();

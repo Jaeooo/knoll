@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use store::Store;
 pub use switch::update;
 
-const COLLECTOR: &str = r"Local\SiftCollector";
-const BENCH: &str = r"Local\SiftBench";
+const COLLECTOR: &str = r"Local\KnollCollector";
+const BENCH: &str = r"Local\KnollBench";
 
 /// 화면이 부탁할 수 있는 일은 여기 적힌 것뿐이다.
 pub fn command(name: &str) -> Result<(), String> {

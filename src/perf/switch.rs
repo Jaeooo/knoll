@@ -11,7 +11,7 @@ use windows::core::HSTRING;
 
 const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const NAME: &str = "Sift 성능 수집";
+const NAME: &str = "Knoll 성능 수집";
 
 /// 로그인한 사용자 안에서 이름으로 찾는 신호. 만든 쪽이 살아 있는 동안만 있으므로 실행 중인지 확인하고 멈추게 하는 데 함께 쓴다.
 pub struct Signal(HANDLE);
@@ -57,7 +57,7 @@ pub fn is_on() -> bool {
 }
 
 fn collector() -> Result<PathBuf, String> {
-    Ok(folder().ok_or("사용자 폴더를 찾지 못했습니다.")?.join("sift-collector.exe"))
+    Ok(folder().ok_or("사용자 폴더를 찾지 못했습니다.")?.join("knoll-collector.exe"))
 }
 
 /// 내려받은 파일을 옮기거나 지워도 계속 돌도록 사본을 만들어 실행한다.
@@ -100,7 +100,7 @@ fn stop() -> Result<(), String> {
     wait_until(|| !is_on()).then_some(()).ok_or("수집기가 멈추지 않았습니다.".into())
 }
 
-/// 새 버전의 Sift를 열면 돌고 있는 수집기도 바꾼다.
+/// 새 버전의 Knoll을 열면 돌고 있는 수집기도 바꾼다.
 pub fn update() {
     let Ok(copy) = collector() else { return };
     let own = env::current_exe().and_then(fs::read);
@@ -124,7 +124,7 @@ fn wait_until(done: impl Fn() -> bool) -> bool {
 
 /// 일반 권한으로는 바꿀 수 없는 폴더에 두어, 다른 프로그램이 스크립트를 바꿔 관리자 권한을 얻지 못하게 한다.
 fn admin_folder() -> PathBuf {
-    PathBuf::from(env::var_os("ProgramW6432").or(env::var_os("ProgramFiles")).unwrap_or(r"C:\Program Files".into())).join("Sift")
+    PathBuf::from(env::var_os("ProgramW6432").or(env::var_os("ProgramFiles")).unwrap_or(r"C:\Program Files".into())).join("Knoll")
 }
 
 pub fn hardware_file() -> PathBuf {
@@ -137,7 +137,7 @@ pub fn admin_is_on() -> bool {
 
 /// 관리자 창에서 실행할 스크립트. 폴더는 바꿔치기할 수 있는 환경변수가 아니라 Windows에 물어 정한다.
 fn admin_script(on: bool) -> String {
-    let head = "$ErrorActionPreference = 'Stop'\n$env:PSModulePath = \"$PSHOME\\Modules\"\n$d = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Sift'\n";
+    let head = "$ErrorActionPreference = 'Stop'\n$env:PSModulePath = \"$PSHOME\\Modules\"\n$d = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Knoll'\n";
     let body = if on {
         let script = STANDARD.encode(include_str!("../windows_hardware.ps1").replace('\r', ""));
         format!(
@@ -147,11 +147,11 @@ $a = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument "-NoPro
 $t = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)))
 $t[0].Delay = 'PT5M'
 $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-$null = Register-ScheduledTask -TaskName 'Sift hardware' -Action $a -Trigger $t -Settings $s -User 'S-1-5-18' -RunLevel Highest -Force
-Start-ScheduledTask -TaskName 'Sift hardware'"#
+$null = Register-ScheduledTask -TaskName 'Knoll hardware' -Action $a -Trigger $t -Settings $s -User 'S-1-5-18' -RunLevel Highest -Force
+Start-ScheduledTask -TaskName 'Knoll hardware'"#
         )
     } else {
-        r#"Get-ScheduledTask | Where-Object { $_.TaskName -eq 'Sift hardware' -and $_.TaskPath -eq '\' } | ForEach-Object { $_ | Stop-ScheduledTask; $_ | Unregister-ScheduledTask -Confirm:$false }
+        r#"Get-ScheduledTask | Where-Object { $_.TaskName -eq 'Knoll hardware' -and $_.TaskPath -eq '\' } | ForEach-Object { $_ | Stop-ScheduledTask; $_ | Unregister-ScheduledTask -Confirm:$false }
 'hardware.ps1', 'hardware.json', 'hardware.tmp' | ForEach-Object { if (Test-Path "$d\$_") { Remove-Item "$d\$_" -Force } }
 if ((Test-Path $d) -and -not (Get-ChildItem $d -Force)) { Remove-Item $d }"#
             .into()
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn signal_stops_and_disappears() {
-        let name = format!("Local\\SiftTest{}", std::process::id());
+        let name = format!("Local\\KnollTest{}", std::process::id());
         let signal = Signal::create(&name).unwrap();
         assert!(Signal::exists(&name) && Signal::create(&name).is_none() && !signal.wait(Duration::ZERO));
         // SAFETY: 방금 연 핸들이다.

@@ -180,7 +180,7 @@ fn alert(store: &Store) {
         }
     }
     if !worse.is_empty() {
-        let text = format!("평소보다 나빠진 항목: {}. Sift의 성능 화면에서 그 무렵 바뀐 것을 볼 수 있습니다.", worse.join(", "));
+        let text = format!("평소보다 나빠진 항목: {}. Knoll의 성능 화면에서 그 무렵 바뀐 것을 볼 수 있습니다.", worse.join(", "));
         thread::spawn(move || notify("PC 성능이 나빠졌습니다", &text));
     }
 }
@@ -189,7 +189,7 @@ fn alert(store: &Store) {
 fn notify(title: &str, text: &str) -> bool {
     // SAFETY: 메시지 전용 창과 아이콘을 이 함수 안에서 만들고 지운다. 문자열은 배열 길이에 맞춰 자르고 끝을 0으로 남긴다.
     unsafe {
-        let Ok(window) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Sift"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) else { return false };
+        let Ok(window) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Knoll"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) else { return false };
         let mut data = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: window, uFlags: NIF_INFO | NIF_ICON, dwInfoFlags: NIIF_WARNING, ..Default::default() };
         data.hIcon = LoadIconW(None, IDI_WARNING).unwrap_or_default();
         let copy = |to: &mut [u16], text: &str| {
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     #[ignore]
     fn shows_a_notification() {
-        assert!(notify("Sift 알림 시험", "무시해도 되는 시험 알림입니다."));
+        assert!(notify("Knoll 알림 시험", "무시해도 되는 시험 알림입니다."));
     }
 
     #[test]

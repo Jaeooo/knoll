@@ -77,7 +77,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     thread::spawn(perf::update);
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let builder = WindowBuilder::new()
-        .with_title("Sift")
+        .with_title("Knoll")
         .with_inner_size(LogicalSize::new(1200.0, 820.0))
         .with_min_inner_size(LogicalSize::new(480.0, 400.0));
     #[cfg(windows)]
@@ -92,7 +92,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let proxy = event_loop.create_proxy();
     let actions = Arc::new(Mutex::new(HashMap::new()));
     // 지정하지 않으면 실행 파일 옆에 데이터 폴더가 생긴다.
-    let mut context = WebContext::new(env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Sift")));
+    let mut context = WebContext::new(env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Knoll")));
     let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_background_color(background)
         .with_custom_protocol("app".into(), |_, request| {
@@ -200,7 +200,7 @@ fn paint_frame(window: &tao::window::Window, theme: Theme) {
 fn show_error(message: &str) {
     use windows::{Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW}, core::{HSTRING, w}};
     // SAFETY: 두 문자열은 호출이 끝날 때까지 살아 있다.
-    unsafe { MessageBoxW(None, &HSTRING::from(message), w!("Sift"), MB_ICONERROR) };
+    unsafe { MessageBoxW(None, &HSTRING::from(message), w!("Knoll"), MB_ICONERROR) };
 }
 
 #[cfg(not(windows))]
