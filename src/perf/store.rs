@@ -1,8 +1,8 @@
-//! 성능 기록을 담는 SQLite 파일. 1분 값은 30일만 두고 하루 요약, 측정 결과, 사건은 계속 둔다.
+//! 성능 기록을 담는 SQLite 파일. 1분 값은 요약의 재료라 7일만 두고 1시간 요약, 하루 요약, 측정 결과, 사건은 계속 둔다.
 use crate::lang::{tr, trf};
 use super::bench::{self, Score};
 use super::judge::{Rule, Verdict, judge, percentile};
-use super::sample::{COLUMNS, CPU, Process, Sample};
+use super::sample::{CLOCK, COLUMNS, CPU, Process, Sample};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, Result, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,7 +15,23 @@ pub struct Store(Connection);
 /// 항목, 판정, (날짜 번호, 값)
 type Judged = (&'static Metric, Verdict, Vec<(i64, f64)>);
 
-const KEEP_SAMPLES: i64 = 30 * 86_400;
+const KEEP_SAMPLES: i64 = 7 * 86_400;
+
+/// 낮을수록 나쁜 열. 1시간 요약의 worst에 낮은 쪽 5% 지점을 적는다. 나머지는 높은 쪽 5% 지점이다.
+const LOW_IS_WORSE: [&str; 4] = ["clock", "limit_pct", "free_mb", "disk_free_mb"];
+/// CPU를 70% 넘게 쓴 때의 클럭. 1시간 요약에만 있는 이름이다.
+const BUSY_CLOCK: &str = "clock_busy";
+
+/// 하루보다 잘게 볼 수 있는 항목: 화면의 항목, 10분마다 묶는 식, 1시간 요약의 이름과 열
+const FINE: [(&str, &str, &str, &str); 7] = [
+    ("clock", "avg(CASE WHEN cpu>=70 THEN clock END)", BUSY_CLOCK, "mean"),
+    ("gpu_temp", "max(gpu_temp)", "gpu_temp", "high"),
+    ("disk_ms", "avg(disk_ms)", "disk_ms", "mean"),
+    ("commit_pct", "avg(commit_pct)", "commit_pct", "mean"),
+    ("free_mb", "min(free_mb)", "free_mb", "low"),
+    ("cpu", "avg(cpu)", "cpu", "mean"),
+    ("disk_free_mb", "min(disk_free_mb)", "disk_free_mb", "low"),
+];
 
 pub struct Metric {
     pub id: &'static str,
@@ -212,7 +228,12 @@ struct Shown<'a> {
     /// 나빠진 날의 사흘 전부터 그날까지 바뀐 것
     near: Vec<Value>,
     days: Vec<(i64, f64)>,
+    /// 최근 24시간의 10분 단위 값
     hours: Vec<(i64, f64)>,
+    /// 최근 7일의 1시간 단위 값
+    week: Vec<(i64, f64)>,
+    /// 날짜를 골라 시간별 값을 볼 수 있는지
+    fine: bool,
 }
 
 /// 관리자 권한 작업이 남긴 파일의 모양
@@ -227,6 +248,18 @@ struct Hardware {
 struct HardwareDisk {
     temp: Option<f64>,
     wear: Option<f64>,
+}
+
+fn add_hour(db: &Connection, at: i64, name: &str, values: &[f64]) -> Result<()> {
+    if values.is_empty() {
+        return Ok(());
+    }
+    let at_worst = if LOW_IS_WORSE.contains(&name) || name == BUSY_CLOCK { 0.05 } else { 0.95 };
+    db.execute(
+        "INSERT OR REPLACE INTO hours VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![at, name, values.len() as i64, values.iter().sum::<f64>() / values.len() as f64, percentile(values, 0.0), percentile(values, 1.0), percentile(values, at_worst)],
+    )?;
+    Ok(())
 }
 
 impl Store {
@@ -244,6 +277,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS processes(at INTEGER, name INTEGER, cpu INTEGER, memory INTEGER, io INTEGER, PRIMARY KEY(at, name)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS days(day INTEGER, metric TEXT, value REAL, PRIMARY KEY(day, metric)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS day_processes(day INTEGER, name INTEGER, cpu REAL, memory REAL, PRIMARY KEY(day, name)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS hours(at INTEGER, metric TEXT, minutes INTEGER, mean REAL, low REAL, high REAL, worst REAL, PRIMARY KEY(at, metric)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS hour_processes(at INTEGER, name INTEGER, cpu INTEGER, memory INTEGER, io INTEGER, PRIMARY KEY(at, name)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS benches(at INTEGER PRIMARY KEY, version INTEGER, load REAL, single REAL, first REAL, last REAL,
                clock_first REAL, clock_last REAL, write_mbps REAL, read_ms REAL);
              CREATE TABLE IF NOT EXISTS events(at INTEGER, kind TEXT, name TEXT, detail TEXT, PRIMARY KEY(at, kind, name)) WITHOUT ROWID;
@@ -375,13 +410,14 @@ impl Store {
         Ok(())
     }
 
-    /// 1분 값과 사건을 하루 값으로 줄이고 오래된 1분 값을 지운다. 여러 번 불러도 결과가 같다.
+    /// 1분 값과 사건을 1시간 값과 하루 값으로 줄이고 오래된 1분 값을 지운다. 여러 번 불러도 결과가 같다.
     pub fn summarize(&mut self) -> Result<()> {
         let today = self.today()?;
         let from = self.meta("summarized").unwrap_or(0);
         // 읽은 뒤에 쓰기 시작하면 그사이 다른 쪽이 썼을 때 기다리지 않고 실패한다.
         let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut days: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
+        let mut hours: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
         {
             let mut query = tx.prepare("SELECT cast(julianday(date(at,'unixepoch','localtime'))+0.5 AS INTEGER) AS day, * FROM samples WHERE day>=?1")?;
             let mut rows = query.query([from])?;
@@ -390,8 +426,30 @@ impl Store {
                 for (n, value) in sample.iter_mut().enumerate() {
                     *value = row.get(n + 2)?;
                 }
+                hours.entry(row.get::<_, i64>(1)? / 3600 * 3600).or_default().push(sample);
                 days.entry(row.get(0)?).or_default().push(sample);
             }
+        }
+        for (at, samples) in &hours {
+            for (n, name) in COLUMNS.iter().enumerate() {
+                add_hour(&tx, *at, name, &samples.iter().filter_map(|s| s[n]).collect::<Vec<_>>())?;
+            }
+            add_hour(&tx, *at, BUSY_CLOCK, &samples.iter().filter(|s| s[CPU].is_some_and(|c| c >= 70.0)).filter_map(|s| s[CLOCK]).collect::<Vec<_>>())?;
+        }
+        if let Some(first) = hours.keys().next() {
+            // 다시 셀 때 순위에서 빠진 프로그램이 남지 않게 비우고 넣는다. 상위에 들지 않은 분은 0으로 보고 평균을 낸다.
+            tx.execute("DELETE FROM hour_processes WHERE at>=?1", [first])?;
+            tx.execute(
+                "INSERT INTO hour_processes SELECT h, name, round(cpu*1.0/n), memory, round(io*1.0/n) FROM
+                   (SELECT at/3600*3600 AS h, name, sum(cpu) AS cpu, max(memory) AS memory, sum(io) AS io,
+                      row_number() OVER (PARTITION BY at/3600 ORDER BY sum(cpu) DESC) AS by_cpu,
+                      row_number() OVER (PARTITION BY at/3600 ORDER BY max(memory) DESC) AS by_memory,
+                      row_number() OVER (PARTITION BY at/3600 ORDER BY sum(io) DESC) AS by_io
+                    FROM processes WHERE at>=?1 GROUP BY h, name)
+                   JOIN (SELECT at/3600*3600 AS g, count(*) AS n FROM samples WHERE at>=?1 GROUP BY g) ON g=h
+                 WHERE by_cpu<=5 OR by_memory<=3 OR by_io<=2",
+                [first],
+            )?;
         }
         for (day, samples) in &days {
             let column = |name: &str| COLUMNS.iter().position(|c| *c == name).expect("COLUMNS에 있는 이름만 쓴다");
@@ -467,7 +525,7 @@ impl Store {
     fn events(&self, filter: &str, values: impl rusqlite::Params) -> Result<Vec<Value>> {
         let sql = format!(
             "SELECT cast(julianday(date(at,'unixepoch','localtime'))+0.5 AS INTEGER) AS day, kind, name, detail, count(*), max(at) FROM events
-             WHERE kind!='boot' AND {filter} GROUP BY day, kind, name, detail ORDER BY 6 DESC LIMIT 400"
+             WHERE kind!='boot' AND {filter} GROUP BY day, kind, name, detail ORDER BY 6 DESC LIMIT 3000"
         );
         let mut query = self.0.prepare(&sql)?;
         let row = |r: &rusqlite::Row| {
@@ -477,20 +535,47 @@ impl Store {
         query.query_map(values, row)?.collect()
     }
 
+    /// 1시간 요약에서 화면의 항목별로 (시각, 값)을 읽는다.
+    fn hourly(&self, from: i64, to: i64) -> Result<BTreeMap<&'static str, Vec<(i64, f64)>>> {
+        FINE.iter()
+            .map(|(id, _, name, column)| {
+                let mut query = self.0.prepare(&format!("SELECT at, {column} FROM hours WHERE at>=?1 AND at<?2 AND metric=?3 ORDER BY at"))?;
+                let points = query.query_map(params![from, to, name], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?;
+                Ok((*id, points))
+            })
+            .collect()
+    }
+
+    /// 하루의 시간별 값과 그때 CPU를 많이 쓴 프로그램 둘
+    pub fn hours_of(&self, day: i64) -> Result<Value> {
+        let edge = |at: f64| self.0.query_row("SELECT unixepoch(?1,'julianday','utc')", [at], |r| r.get::<_, i64>(0));
+        let (from, to) = (edge(day as f64 - 0.5)?, edge(day as f64 + 0.5)?);
+        let mut query = self.0.prepare(
+            "SELECT p.at, n.name, p.cpu/10.0 FROM hour_processes p JOIN names n ON n.id=p.name WHERE p.at>=?1 AND p.at<?2 AND p.cpu>0 ORDER BY p.at, p.cpu DESC",
+        )?;
+        let mut programs: BTreeMap<i64, Vec<(String, f64)>> = BTreeMap::new();
+        for row in query.query_map([from, to], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
+            let (at, name, cpu) = row?;
+            let list = programs.entry(at).or_default();
+            if list.len() < 2 {
+                list.push((name, cpu));
+            }
+        }
+        Ok(json!({ "metrics": self.hourly(from, to)?, "programs": programs }))
+    }
+
     /// 성능 화면에 보낼 모든 것
     pub fn view(&self) -> Result<Value> {
         let today = self.today()?;
         let mut hours: BTreeMap<&str, Vec<(i64, f64)>> = BTreeMap::new();
-        for (id, value) in [
-            ("clock", "avg(CASE WHEN cpu>=70 THEN clock END)"), ("gpu_temp", "max(gpu_temp)"), ("disk_ms", "avg(disk_ms)"), ("commit_pct", "avg(commit_pct)"),
-            ("free_mb", "min(free_mb)"), ("cpu", "avg(cpu)"), ("disk_free_mb", "min(disk_free_mb)"),
-        ] {
+        let mut week = self.hourly(now() - 7 * 86_400, i64::MAX)?;
+        for (id, value, ..) in FINE {
             let sql = format!("SELECT at/600*600 AS t, {value} AS v FROM samples WHERE at>?1 GROUP BY t HAVING v IS NOT NULL ORDER BY t");
             let mut query = self.0.prepare(&sql)?;
             hours.insert(id, query.query_map([now() - 86_400], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?);
         }
         let mut metrics = vec![];
-        for (m, verdict, mut days) in self.verdicts()? {
+        for (m, verdict, days) in self.verdicts()? {
             let near = match verdict.since {
                 Some(since) => self.events(
                     &format!("kind IN ({CHANGES}) AND at>=unixepoch(?1-3.5,'julianday','utc') AND at<unixepoch(?1+0.5,'julianday','utc')"),
@@ -498,8 +583,7 @@ impl Store {
                 )?,
                 None => vec![],
             };
-            days.retain(|d| d.0 > today - 366);
-            metrics.push(Shown { id: m.id, label: pick(m.label), unit: pick(m.unit), about: pick(m.about), verdict, near, days, hours: hours.remove(m.id).unwrap_or_default() });
+            metrics.push(Shown { id: m.id, label: pick(m.label), unit: pick(m.unit), about: pick(m.about), verdict, near, days, hours: hours.remove(m.id).unwrap_or_default(), week: week.remove(m.id).unwrap_or_default(), fine: FINE.iter().any(|f| f.0 == m.id) });
         }
         let mut query = self.0.prepare(
             "SELECT n.name, sum(CASE WHEN day>?1-7 THEN cpu END)/r.days AS recent, sum(CASE WHEN day<=?1-7 THEN cpu END)/r.earlier, max(CASE WHEN day>?1-7 THEN memory END)
@@ -514,7 +598,7 @@ impl Store {
             .collect::<Result<_>>()?;
         let bench: Option<(i64, f64)> = self.0.query_row("SELECT at, load FROM benches ORDER BY at DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let since: Option<i64> = self.0.query_row("SELECT min(day) FROM days WHERE metric='on_min'", [], |r| r.get(0))?;
-        Ok(json!({ "today": today, "since": since, "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("at>?1", [now() - 90 * 86_400])? }))
+        Ok(json!({ "today": today, "since": since, "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("1", [])? }))
     }
 }
 
@@ -584,6 +668,13 @@ mod tests {
         assert_eq!((count("samples"), count("day_processes")), (10, 2));
         let view = store.view().unwrap();
         assert_eq!(view["programs"][0]["cpu"], 25.0);
+        // 1분 값이 지워진 40일 전도 시간별로 볼 수 있다. 상위에 들지 않은 분은 0으로 센다.
+        let then = store.hours_of(today - 40).unwrap();
+        assert_eq!((&then["metrics"]["clock"], &then["programs"][old.to_string()]), (&json!([[old, 110.0]]), &json!([["game.exe", 50.0]])));
+        let last = store.hours_of(today - 1).unwrap();
+        assert_eq!((&last["metrics"]["cpu"], &last["programs"][recent.to_string()]), (&json!([[recent, 50.0]]), &json!([["game.exe", 25.0]])));
+        let worst = |metric: &str| store.0.query_row("SELECT low, high, worst, minutes FROM hours WHERE at=?1 AND metric=?2", params![recent, metric], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?, r.get::<_, i64>(3)?))).unwrap();
+        assert_eq!((worst("cpu"), worst(BUSY_CLOCK)), ((10.0, 90.0, 90.0, 10), (100.0, 100.0, 100.0, 5)));
     }
 
     #[test]

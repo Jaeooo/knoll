@@ -56,13 +56,13 @@ The performance view appears only on Windows. It is off at first. `Turn on colle
 
 | What is collected | When | Kept for |
 | --- | --- | --- |
-| CPU usage and clock, memory, disk response time, GPU temperature, names of the busiest programs | Every minute | 30 days; daily summaries stay |
+| CPU usage and clock, memory, disk response time, GPU temperature, names of the busiest programs | Every minute | 7 days; hourly and daily summaries stay |
 | Speed tests: one core, all cores for 2 minutes, disk read and write | Once a day | Indefinitely |
 | App crashes, unexpected shutdowns, Windows updates, stability score | Every 6 hours; the first run also imports what Windows has kept | Indefinitely |
 | Changes in app and driver versions, startup entries, power mode and cache size | Once a day | Indefinitely |
 | SSD temperature and life, boot time | Every hour; turned on separately | Indefinitely |
 
-The collector and its history take about 20 MB. With the PC on all day, one-minute values reach about 12 MB after 30 days and then stop growing. Daily summaries add 1 to 2 MB a year.
+Hourly summaries keep the average, lowest, highest and worst 5% point of each value, along with the busiest programs of that hour. Pick a day in the details of a value to see it by hour. With the PC on all day, the history grows by about 10 MB a year; with the collector and one-minute values, the first year takes about 20 MB.
 
 The speed test runs only when you have been away for more than 10 minutes, the CPU and GPU are idle, the PC is plugged in, and no app is full screen. Any input stops it and that result is discarded. Each test writes and deletes a 128 MB file, about 47 GB a year. `Test speed now` runs it right away.
 

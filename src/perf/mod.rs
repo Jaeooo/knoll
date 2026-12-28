@@ -31,6 +31,14 @@ pub fn command(name: &str) -> Result<(), String> {
     }
 }
 
+/// 하루의 시간별 값. 기록이 없으면 null이다.
+pub fn hours(day: i64) -> Value {
+    if files().is_empty() {
+        return Value::Null;
+    }
+    store::folder().and_then(|f| Store::open(&f).and_then(|s| s.hours_of(day)).ok()).unwrap_or_default()
+}
+
 /// 기록을 휴지통으로 옮긴다. 수집 중이면 파일이 잠겨 있으므로 먼저 꺼야 한다.
 fn clear() -> Result<(), String> {
     if switch::is_on() {

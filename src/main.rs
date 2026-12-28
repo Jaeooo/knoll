@@ -151,6 +151,9 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                 {
                     let command = command.to_string();
                     guarded(send, move |send| {
+                        if let Some(day) = command.strip_prefix(":hours:").and_then(|d| d.parse::<i64>().ok()) {
+                            return send(format!("perfHours({day}, {})", json(&perf::hours(day))));
+                        }
                         // 이름이 없으면 기록을 읽어 달라는 뜻이다.
                         if let Some(name) = command.strip_prefix(':') {
                             send(format!("perfDone({})", json(&perf::command(name).err())));
