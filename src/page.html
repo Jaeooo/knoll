@@ -116,6 +116,9 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 @container (max-width: 47px) or (max-height: 33px) { .map .cell > span { display: none; } }
 .small-parts { display: flex; flex-wrap: wrap; gap: var(--s1); padding: var(--s1) var(--s2) 0; }
 .small-parts button { height: 24px; padding: 0 var(--s1); font: var(--caption); color: var(--muted); }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 var(--s4); }
+.board .row { grid-template-columns: 24px minmax(0, 1fr) auto; }
+.board .row .meta { display: none; }
 .columns { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--s2); align-items: end; padding: 0 var(--s2); }
 .column { white-space: nowrap; display: flex; flex-direction: column; align-items: center; gap: var(--s1); font-variant-numeric: tabular-nums; }
 .column .fill { width: min(100%, 40px); min-height: 1px; border-radius: 3px 3px 0 0; }
@@ -383,7 +386,9 @@ function draw() {
     (tab === 'usage' ? total(b.used) - total(a.used) : sort === 'date' ? b.date.localeCompare(a.date) : sort === 'size' ? (b.size ?? -1) - (a.size ?? -1) : 0) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
   $('title').textContent = menu.find((g) => g.ids.includes(tab))?.label;
   $('count').textContent = tab === 'usage' ? L('최근 7일', 'Last 7 days') : L(`${shown.length}개`, plural(shown.length, 'item'));
-  $('sort').hidden = tab === 'usage'; // 언제나 많이 쓴 순서로 보인다.
+  // 전체는 검색할 때만 목록을 보이고 평소에는 요약만 보인다.
+  const home = tab === 'all' && !words.length;
+  $('sort').hidden = home || tab === 'usage'; // 사용량은 언제나 많이 쓴 순서로 보인다.
   // 최근순과 용량순은 전체를 한 줄로 비교하는 보기라 묶지 않는다.
   largest = Map.groupBy(shown, (i) => tab === 'usage' ? i.source : '');
   for (const [k, v] of largest) largest.set(k, Math.max(...v.map(weight), 0));
@@ -391,7 +396,7 @@ function draw() {
   // 묶음은 Rust가 읽은 차례를 따른다. 스킬은 직접 넣은 것이 먼저 온다.
   const first = (g) => all.findIndex((i) => (tab === 'all' || i.section === tab) && groupOf(i) === g);
   const order = [...groups.keys()].sort((a, b) => first(a) - first(b));
-  const nodes = order.flatMap((g) => {
+  const nodes = home ? summary(shown) : order.flatMap((g) => {
     const items = groups.get(g);
     const total = tab === 'dev' ? items.reduce((sum, i) => sum + (i.size ?? 0), 0) : 0;
     const title = `${g} ${L(`${items.length}개`, `(${items.length})`)}${total ? ` · ${bytes(total)}` : ''}`;
@@ -413,6 +418,21 @@ function draw() {
   // 새로 그려도 읽던 자리와 포커스를 유지한다.
   $('list').scrollTop = scrolled;
   if (focused) [...document.querySelectorAll(`.${kind}`)].find((r) => key(r.item) === key(focused))?.focus({ preventScroll: true });
+}
+// 전체 화면의 그림 아래에 두는 두 묶음. 무엇이 새로 들어왔고 무엇을 치울 수 있는지 보인다.
+function summary(items) {
+  // 플러그인을 갱신하면 안에 든 스킬의 날짜가 모두 바뀌므로 플러그인만 보인다.
+  const recent = items.filter((i) => ['apps', 'packages', 'skills', 'plugins'].includes(i.section) && i.date && !i.source.startsWith(PLUGIN)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  const spare = items.filter((i) => i.section === 'dev' && i.size && i.actions.some((a) => a.kind === 'trash')).sort((a, b) => b.size - a.size);
+  const box = (title, list, value) => {
+    const part = el('section');
+    part.append(el('h2', '', title), ...list.map((i) => { const r = row(i); r.querySelector('time').textContent = value(i); return r; }));
+    return part;
+  };
+  const board = el('div', 'board');
+  if (recent.length) board.append(box(L('최근 바뀐 항목', 'Recently changed'), recent, (i) => i.date));
+  if (spare.length) { const sum = bytes(spare.reduce((n, i) => n + i.size, 0)); board.append(box(L(`다시 만들 수 있는 폴더 ${sum}`, `Folders that can be rebuilt, ${sum}`), spare.slice(0, 5), (i) => bytes(i.size))); }
+  return board.children.length ? [board] : [];
 }
 // ---- 목록 위의 그래프
 // 가로 막대는 [이름, 값, 보일 글자, 눌렀을 때 할 일]의 목록으로 그린다. 견줄 것이 둘보다 적으면 그리지 않는다.
