@@ -101,6 +101,28 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .bar-row:hover { background: var(--row-hover); }
 .bar-row .caption { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .track .fill { height: 8px; min-width: 2px; }
+.map { position: relative; margin: 0 var(--s2); }
+.map .part, .map .cell { position: absolute; }
+.map .part { display: flex; flex-direction: column; }
+.map .part > button { display: flex; gap: var(--s2); height: 24px; flex: none; align-items: center; padding: 0 var(--s1); margin-right: 2px; font: 500 12px/16px var(--font-ui); text-align: left; }
+.map .part > button:hover, .small-parts button:hover { background: var(--row-hover); }
+.map .cells { position: relative; flex: 1; }
+/* 칸이 작으면 글자를 숨기고 앱 아이콘만 가운데에 둔다. 이름은 title에 남는다. */
+.map .cell { container-type: size; padding: 0; border: 1px solid var(--canvas); border-radius: 5px; background: var(--hover); background-clip: padding-box; text-align: left; overflow: hidden; }
+.map .cell:hover, .map .cell[aria-current=true] { background-color: var(--control-line); }
+.map .cell.rest { background-color: var(--row-hover); color: var(--muted); }
+.map .cell > span { position: absolute; inset: var(--s2); display: flex; flex-direction: column; gap: 2px; }
+.map .cell .app-icon { margin-bottom: var(--s1); }
+@container (max-height: 91px) { .map .app-icon { display: none; } }
+@container (max-height: 51px) { .map .cell .caption { display: none; } }
+@container (max-width: 63px) or (max-height: 33px) {
+  .map .cell > span { inset: 0; align-items: center; justify-content: center; }
+  .map .cell > span > .clip { display: none; }
+  .map .cell .app-icon { display: grid; width: 20px; height: 20px; margin: 0; }
+}
+@container (max-width: 25px) or (max-height: 25px) { .map .cell .app-icon { display: none; } }
+.small-parts { display: flex; flex-wrap: wrap; gap: var(--s1); padding: var(--s1) var(--s2) 0; }
+.small-parts button { height: 24px; padding: 0 var(--s1); font: var(--caption); color: var(--muted); }
 .columns { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--s2); align-items: end; padding: 0 var(--s2); }
 .column { white-space: nowrap; display: flex; flex-direction: column; align-items: center; gap: var(--s1); font-variant-numeric: tabular-nums; }
 .column .fill { width: min(100%, 40px); min-height: 1px; border-radius: 3px 3px 0 0; }
@@ -390,14 +412,14 @@ function draw() {
     return [head, box];
   });
   $('list').classList.toggle('no-meta', !shown.some((i) => metaOf(i)));
-  const focused = document.activeElement?.item, scrolled = $('list').scrollTop;
+  const focused = document.activeElement?.item, kind = document.activeElement?.classList[0], scrolled = $('list').scrollTop;
   // 검색 중에는 찾은 항목이 바로 보이게 그래프를 접는다.
   const top = words.length ? null : graph(shown);
   if (top) nodes.unshift(top);
   $('list').replaceChildren(...(nodes.length ? nodes : [el('p', 'empty', tab === 'usage' && usageState !== 'done' ? L('사용 기록을 읽고 있습니다. 기록이 많으면 수십 초 걸립니다.', 'Reading usage history. This can take a while if there is a lot of it.') : words.length ? L('검색 결과가 없습니다.', 'No results.') : L('이 분류에서 찾은 항목이 없습니다.', 'Nothing found in this category.'))]));
   // 새로 그려도 읽던 자리와 포커스를 유지한다.
   $('list').scrollTop = scrolled;
-  if (focused) [...document.querySelectorAll('.row')].find((r) => key(r.item) === key(focused))?.focus({ preventScroll: true });
+  if (focused) [...document.querySelectorAll(`.${kind}`)].find((r) => key(r.item) === key(focused))?.focus({ preventScroll: true });
 }
 // ---- 목록 위의 그래프
 // 가로 막대는 [이름, 값, 보일 글자, 눌렀을 때 할 일]의 목록으로 그린다. 견줄 것이 둘보다 적으면 그리지 않는다.
@@ -412,6 +434,67 @@ function bars(title, entries) {
     b.append(el('span', 'clip', name), track, el('span', 'caption', text));
     return b;
   }));
+  return box;
+}
+// 넓이가 값에 비례하는 칸으로 나눈다. 짧은 변을 따라 채우며 칸이 정사각형에 가까운 동안만 한 줄에 더 넣는다(squarified treemap).
+// values는 큰 것부터 온다. 결과는 [x, y, 너비, 높이]이다.
+function squarify(values, x, y, w, h) {
+  const out = [];
+  let left = values.reduce((n, v) => n + v, 0);
+  for (let from = 0; from < values.length;) {
+    const side = Math.min(w, h), scale = w * h / left;
+    const worst = (sum, last) => { const thick = sum * scale / side; return Math.max(values[from] * scale / thick / thick, thick * thick / (last * scale)); };
+    let to = from + 1, sum = values[from];
+    while (to < values.length && worst(sum + values[to], values[to]) <= worst(sum, values[to - 1])) sum += values[to++];
+    const thick = sum * scale / side;
+    let at = 0;
+    for (; from < to; from++) { const long = values[from] * scale / thick; out.push(w >= h ? [x, y + at, thick, long] : [x + at, y, long, thick]); at += long; }
+    if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    left -= sum;
+  }
+  return out;
+}
+// 용량을 칸의 넓이로 보인다. parts는 [이름, 항목 [값, 항목], 이름을 눌렀을 때 할 일, 나머지 칸을 눌렀을 때 할 일]의 목록이다.
+function sizeMap(title, parts) {
+  const sum = (list) => list.reduce((n, e) => n + e[0], 0), W = Math.max($('list').clientWidth - 48, 200);
+  parts = parts.map(([name, entries, go, more]) => ({ name, entries: entries.filter((e) => e[0] > 0).sort((a, b) => b[0] - a[0]), go, more })).filter((p) => p.entries.length);
+  for (const p of parts) p.sum = sum(p.entries);
+  const whole = parts.reduce((n, p) => n + p.sum, 0);
+  const pieces = parts.reduce((n, p) => n + p.entries.length, 0), H = pieces < 6 ? 136 : 264;
+  if (pieces < 2) return null;
+  parts.sort((a, b) => b.sum - a.sum);
+  // 그려도 보이지 않을 만큼 작은 묶음은 그림 아래에 이름과 용량만 적는다.
+  const large = parts.filter((p) => p.sum >= whole * 0.03), small = parts.filter((p) => !large.includes(p));
+  const place = (node, [x, y, w, h], tw, th) => { node.style.cssText = `left:${x / tw * 100}%;top:${y / th * 100}%;width:${w / tw * 100}%;height:${h / th * 100}%`; return node; };
+  const map = el('div', 'map');
+  map.style.height = `${H}px`;
+  const boxes = squarify(large.map((p) => p.sum), 0, 0, W, H);
+  map.append(...large.map((p, n) => {
+    const [, , w, h] = boxes[n], part = el('div', 'part'), cells = el('div', 'cells'), inner = Math.max(p.name ? h - 24 : h, 1);
+    const shown = p.entries.filter((e, n) => n < 24 && e[0] >= whole * 0.004), rest = p.entries.slice(shown.length);
+    const values = [...shown.map((e) => e[0]), ...(rest.length ? [sum(rest)] : [])];
+    // 나머지의 합이 앞의 칸보다 클 수 있어 자리만 큰 순서로 나눈다.
+    const order = values.map((_, i) => i).sort((a, b) => values[b] - values[a]);
+    const spots = squarify(order.map((i) => values[i]), 0, 0, w, inner);
+    cells.append(...order.map((i, at) => {
+      const item = shown[i]?.[1], b = el('button', item ? 'cell' : 'cell rest'), text = el('span'), name = item ? item.name : L(`그 외 ${rest.length}개`, `${rest.length} more`);
+      // 목록에 같은 항목이 있으므로 Tab으로는 지나친다.
+      b.type = 'button'; b.tabIndex = -1; b.title = `${name} ${bytes(values[i])}`; b.onclick = item ? () => show(item) : p.more;
+      if (item) { b.item = item; b.setAttribute('aria-current', !!selected && key(item) === key(selected)); if (item.icon) text.append(appIcon(item)); }
+      text.append(el('span', 'clip', name), el('span', 'caption clip', bytes(values[i]))); b.append(text);
+      return place(b, spots[at], w, inner);
+    }));
+    if (p.name) { const head = el('button'); head.type = 'button'; head.title = `${p.name} ${bytes(p.sum)}`; head.onclick = p.go; head.append(el('span', 'clip', p.name), el('span', 'caption', bytes(p.sum))); part.append(head); }
+    part.append(cells);
+    return place(part, boxes[n], W, H);
+  }));
+  const box = el('section', 'graph');
+  box.append(el('h2', '', title), map);
+  if (small.length) {
+    const line = el('div', 'small-parts');
+    line.append(...small.map((p) => { const b = el('button', '', `${p.name} ${bytes(p.sum)}`); b.type = 'button'; b.onclick = p.go; return b; }));
+    box.append(line);
+  }
   return box;
 }
 // 기록은 지금부터 거꾸로 7일치라서 첫날은 일부만 들어 있다.
@@ -435,18 +518,17 @@ function columns(title, days) {
 }
 const within = (dir, path) => path.toLowerCase().startsWith(`${dir.toLowerCase().replace(/[\\/]+$/, '')}\\`);
 function graph(items) {
-  const pick = (list) => list.map((i) => [i.name, i.size, bytes(i.size), () => show(i)]);
   const sums = (list, name, value) => [...Map.groupBy(list, name)].map(([k, v]) => [k, v.reduce((n, i) => n + value(i), 0)]);
-  const go = (id) => () => openTab(id);
+  const bySize = () => document.querySelector('[data-sort=size]').click(), sized = (list) => list.map((i) => [i.size ?? 0, i]);
   // 자동 실행과 포트의 경로는 앱 폴더와 겹쳐 두 번 세게 된다.
-  if (tab === 'all') return bars(L('분류별 용량', 'Size by category'), sums(items.filter((i) => !['startup', 'ports'].includes(i.section)), (i) => i.section, (i) => i.size ?? 0).map(([id, v]) => [sections.find((s) => s.id === id).label, v, bytes(v), go(id)]));
+  if (tab === 'all') return sizeMap(L('용량', 'Size'), [...Map.groupBy(items.filter((i) => !['startup', 'ports'].includes(i.section)), (i) => i.section)].map(([id, v]) => [sections.find((s) => s.id === id).label, sized(v), () => openTab(id), () => openTab(id)]));
   // 용량순에서는 목록의 막대가 같은 것을 보인다.
-  if (['apps', 'packages', 'plugins'].includes(tab)) return sort === 'size' ? null : bars(L('용량이 큰 항목', 'Largest items'), pick(items));
-  if (tab === 'dev') return bars(L('종류별 용량', 'Size by type'), sums(items, (i) => i.source, (i) => i.size ?? 0).map(([k, v]) => [k, v, bytes(v), () => [...document.querySelectorAll('#list > h2')].find((h) => h.textContent.startsWith(k))?.nextElementSibling?.scrollIntoView({ block: 'center' })]));
+  if (['apps', 'packages', 'plugins'].includes(tab)) return sort === 'size' ? null : sizeMap(L('용량', 'Size'), [['', sized(items), null, bySize]]);
+  if (tab === 'dev') return sizeMap(L('용량', 'Size'), [...Map.groupBy(items, (i) => i.source)].map(([k, v]) => [k, sized(v), () => [...document.querySelectorAll('#list > h2')].find((h) => h.textContent.startsWith(k))?.nextElementSibling?.scrollIntoView({ block: 'center' }), bySize]));
   if (tab === 'skills') return bars(L('많이 쓴 스킬', 'Most used skills'), items.map((i) => [i.name, i.usage?.count, usage(i.usage), () => show(i)]));
   if (tab === 'projects') {
     const dev = all.filter((i) => i.section === 'dev' && i.size);
-    return bars(L('다시 만들 수 있는 폴더의 용량', 'Size of folders that can be rebuilt'), items.map((p) => { const v = dev.filter((i) => p.path && within(p.path, i.path)).reduce((n, i) => n + i.size, 0); return [p.name, v, bytes(v), () => show(p)]; }));
+    return sizeMap(L('다시 만들 수 있는 폴더의 용량', 'Size of folders that can be rebuilt'), [['', items.map((p) => [dev.filter((i) => p.path && within(p.path, i.path)).reduce((n, i) => n + i.size, 0), p]), null, () => {}]]);
   }
   if (tab === 'startup') return bars(L('종류별로 켜진 수', 'Turned on, by type'), sums(items.filter((i) => !i.off), (i) => i.source, () => 1).map(([k, v]) => [k, v, L(`${v}개`, String(v)), () => {}]));
   if (tab === 'usage' && items.length) return columns(L('날짜별 토큰', 'Tokens by day'), byDay(items.filter((i) => i.source !== BY_PROJECT)));
@@ -496,7 +578,7 @@ function row(i) {
 function show(i) {
   selected = i ?? null;
   if (!i) for (const t of document.querySelectorAll('.tile')) t.setAttribute('aria-current', false);
-  for (const b of document.querySelectorAll('.row')) b.setAttribute('aria-current', !!i && key(b.item) === key(i));
+  for (const b of document.querySelectorAll('.row, .cell:not(.rest)')) b.setAttribute('aria-current', !!i && key(b.item) === key(i));
   $('detail').hidden = !i;
   if (!i) return;
   const top = el('div', 'top'), close = el('button', 'icon');
