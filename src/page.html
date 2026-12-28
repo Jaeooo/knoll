@@ -195,6 +195,8 @@ dialog::backdrop { background: #0006; }
 dialog h2 { font: 600 16px/24px var(--font-ui); }
 dialog p { margin-top: var(--s2); line-height: 1.5; color: var(--muted); }
 dialog dl div { grid-template-columns: 72px minmax(0, 1fr); }
+dialog dd { overflow-wrap: anywhere; }
+dialog .fold + div dl { margin-top: var(--s2); }
 dialog .fold { display: flex; align-items: center; gap: 6px; height: 28px; margin: var(--s2) 0 0 calc(0px - var(--s1)); padding: 0 var(--s2) 0 var(--s1); color: var(--muted); }
 dialog .fold:hover { background: var(--hover); color: var(--ink); }
 dialog ul { margin-top: var(--s2); padding-left: var(--s4); line-height: 1.5; }
@@ -970,15 +972,22 @@ const PERF = {
       [L('특이점', 'Unusual'), L('평소보다 크게 나빴던 순간은 자세한 기록을 계속 보관', 'Detailed records stay for moments much worse than usual')],
       [L('속도 측정', 'Speed test'), L('하루 한 번, 자리를 비웠을 때 2분', '2 minutes once a day, while you are away')],
       [L('실행', 'Runs'), L('로그인할 때 자동으로', 'At sign-in')]]],
-    L('추가하는 것\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (기록)\nHKCU\\...\\CurrentVersion\\Run의 "Knoll collector"', 'What it adds\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (history)\n"Knoll collector" in HKCU\\...\\CurrentVersion\\Run'),
-    [L('CPU, 메모리, 디스크, GPU의 1분 값은 7일 뒤에 지우고, 고른 간격의 요약과 하루 요약은 계속 보관합니다. 간격은 켠 뒤에도 바꿀 수 있습니다. 수집기와 최근 7일 기록이 따로 약 10MB를 씁니다. Windows에 남은 지난 오류와 업데이트 기록도 가져옵니다.', 'One-minute values for CPU, memory, disk and GPU are deleted after 7 days. Summaries at the detail you choose and daily summaries are kept. You can change the detail later. The collector and the last 7 days take about 10 MB more. It also imports past errors and updates that Windows has kept.'), L('하루 한 번, 10분 넘게 자리를 비웠을 때 2분 동안 속도를 잽니다. 돌아오면 바로 멈춥니다. 잴 때마다 시험 파일 128MB를 썼다가 지웁니다.', 'Once a day, after you have been away for more than 10 minutes, it tests speed for 2 minutes. It stops as soon as you return. Each test writes and deletes a 128 MB file.')]],
+    [L('저장 위치와 용량', 'Location and size'), [
+      [L('1분 값', 'By minute'), L('7일 뒤 삭제, 요약은 계속 보관', 'Deleted after 7 days. Summaries are kept')],
+      [L('추가 용량', 'Extra space'), L('수집기와 최근 7일 기록 약 10MB', 'About 10 MB for the collector and the last 7 days')],
+      [L('속도 측정', 'Speed test'), L('시험 파일 128MB를 썼다가 삭제, 돌아오면 바로 멈춤', 'Writes and deletes a 128 MB file. Stops as soon as you return')],
+      [L('지난 기록', 'Past events'), L('Windows에 남은 오류와 업데이트 기록을 가져옴', 'Imports errors and updates that Windows has kept')],
+      [L('파일', 'Files'), L('%LOCALAPPDATA%\\Knoll의 knoll-collector.exe, perf.db', 'knoll-collector.exe and perf.db in %LOCALAPPDATA%\\Knoll')],
+      [L('자동 실행', 'Startup'), L('HKCU\\...\\CurrentVersion\\Run의 "Knoll collector"', '"Knoll collector" in HKCU\\...\\CurrentVersion\\Run')]]]],
   off: [L('성능 수집 끄기', 'Turn off performance collection'), L('수집 끄기', 'Turn off collection'), [L('수집기를 멈추고 자동 실행 등록과 수집기 파일을 지웁니다. 모아 둔 기록은 남깁니다.', 'Stops the collector and deletes its startup entry and file. The history is kept.'), L('꺼 둔 동안의 값은 나중에 채울 수 없습니다.', 'Values missed while it is off cannot be filled in later.')]],
   measure: [L('지금 속도 재기', 'Test speed now'), L('재기', 'Test'), [L('2분 남짓 CPU를 모두 쓰고 시험 파일 128MB를 썼다가 지웁니다. 그동안 PC가 느려지고 팬 소리가 커질 수 있습니다.', 'Uses the whole CPU for a little over 2 minutes, then writes and deletes a 128 MB file. The PC may slow down and the fans may get louder.'), L('다른 프로그램이 바쁘면 값이 낮게 나옵니다. 정확히 재려면 게임이나 무거운 작업을 먼저 끝내세요.', 'Results are lower when other programs are busy. For an accurate test, close games and heavy work first.')]],
   'admin-on': [L('SSD와 부팅 기록 켜기', 'Turn on SSD and boot records'), L('켜기', 'Turn on'), [L('관리자 권한이 있어야 읽을 수 있는 값을 더합니다.', 'Adds values that can be read only with administrator rights.'), [
       [L('기록', 'Records'), L('한 시간마다 SSD 온도와 수명, 부팅 시간', 'SSD temperature, SSD life and boot time, every hour')],
       [L('권한', 'Rights'), L('다음에 나오는 Windows 승인 창에서 한 번 허용', 'Approve the Windows prompt that appears next, once')]]],
-    L('추가하는 것\nC:\\Program Files\\Knoll\\hardware.ps1\n예약 작업 "Knoll hardware" (SYSTEM, 한 시간마다)', 'What it adds\nC:\\Program Files\\Knoll\\hardware.ps1\nScheduled task "Knoll hardware" (SYSTEM, every hour)'),
-    [L('한 시간마다 두 가지를 읽기만 하는 작업을 등록합니다. Knoll 창과 수집기는 계속 일반 권한으로 실행됩니다.', 'Registers a task that only reads these values, every hour. The Knoll window and the collector keep running with normal rights.')]],
+    [L('추가하는 파일과 작업', 'Added file and task'), [
+      [L('파일', 'File'), 'C:\\Program Files\\Knoll\\hardware.ps1'],
+      [L('예약 작업', 'Task'), L('"Knoll hardware", 한 시간마다 SYSTEM 권한으로 읽기만 함', '"Knoll hardware", every hour as SYSTEM, only reads')],
+      ['Knoll', L('창과 수집기는 계속 일반 권한으로 실행', 'The window and the collector keep running with normal rights')]]]],
   'admin-off': [L('SSD와 부팅 기록 끄기', 'Turn off SSD and boot records'), L('끄기', 'Turn off'), [L('예약 작업과 Program Files\\Knoll 폴더의 파일을 지웁니다. 모아 둔 기록은 남깁니다. Windows 승인 창이 한 번 나옵니다.', 'Deletes the scheduled task and the files in Program Files\\Knoll. The history is kept. Windows asks for approval once.')]],
   clear: [L('성능 기록 지우기', 'Delete performance history'), L('기록 지우기', 'Delete history'), [L('지금까지 모은 성능 기록을 휴지통으로 옮깁니다. 평소 값도 사라지므로 다시 켜면 기준부터 새로 모읍니다.', 'Moves all performance history to the Recycle Bin. The usual values go with it, so collection starts learning again from the beginning.')], '%LOCALAPPDATA%\\Knoll\\perf.db'],
 };
@@ -1002,16 +1011,17 @@ function askStep() {
   confirmBox(L('기록 간격', 'Detail'), [el('p', '', L('최근 7일은 언제나 1분마다 남깁니다. 바꾼 간격은 새 기록부터 적용합니다.', 'The last 7 days are always kept by the minute. A new setting applies to new records.')), ...stepChoices()], L('저장', 'Save'), false, () => `perf:step:${stepPicked}`);
 }
 function askPerf(name) {
-  const [title, label, texts, list, more] = PERF[name], pre = list ? [el('pre', '', list)] : [], box = el('div');
+  const [title, label, texts, more] = PERF[name];
   // 배열은 이름과 값의 표로 보인다.
-  const body = texts.map((t) => {
+  const block = (t) => {
     if (!Array.isArray(t)) return el('p', '', t);
     const facts = el('dl');
     facts.append(...t.map(([name, value]) => { const d = el('div'); d.append(el('dt', '', name), el('dd', '', value)); return d; }));
     return facts;
-  });
-  if (more) { box.append(...more.map((t) => el('p', '', t)), ...pre); body.push(foldButton(`ask ${name}`, box, L('자세히', 'Details')), box); } else body.push(...pre);
-  if (name === 'on') body.splice(2, 0, ...stepChoices());
+  };
+  const body = texts.map(block);
+  if (Array.isArray(more)) { const box = el('div'); box.append(block(more[1])); body.push(foldButton(`ask ${name}`, box, more[0]), box); } else if (more) body.push(el('pre', '', more));
+  if (name === 'on') body.push(...stepChoices(), el('p', 'caption', L('간격은 켠 뒤에도 바꿀 수 있습니다.', 'You can change this later.')));
   perfError = '';
   confirmBox(title, body, label, name === 'clear', () => name === 'on' ? `perf:on:${stepPicked}` : `perf:${name}`);
   // 재는 동안 다른 화면을 볼 수 있게 확인 창은 바로 닫는다.
