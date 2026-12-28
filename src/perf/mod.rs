@@ -27,6 +27,9 @@ pub fn command(name: &str) -> Result<(), String> {
             collector::measure(&Store::open(&folder).map_err(|e| e.to_string())?, &folder, &|| false)
         }
         "clear" => clear(),
+        "keep:0" => keep(None),
+        "keep:1095" => keep(Some(1095)),
+        "keep:365" => keep(Some(365)),
         _ => Err(tr("알 수 없는 명령입니다.", "Unknown command.").into()),
     }
 }
@@ -37,6 +40,16 @@ pub fn hours(day: i64) -> Value {
         return Value::Null;
     }
     store::folder().and_then(|f| Store::open(&f).and_then(|s| s.hours_of(day)).ok()).unwrap_or_default()
+}
+
+/// 1시간 요약을 보관할 날수를 정하고, 그보다 오래된 것을 바로 지운다.
+fn keep(days: Option<i64>) -> Result<(), String> {
+    let folder = store::folder().ok_or(tr("사용자 폴더를 찾지 못했습니다.", "Could not find the user folder."))?;
+    let set = Store::open(&folder).and_then(|mut store| {
+        store.set_meta("keep_hours", days)?;
+        store.summarize()
+    });
+    set.map_err(|e| e.to_string())
 }
 
 /// 기록을 휴지통으로 옮긴다. 수집 중이면 파일이 잠겨 있으므로 먼저 꺼야 한다.
@@ -54,7 +67,8 @@ fn files() -> Vec<std::path::PathBuf> {
 }
 
 pub fn view() -> Value {
-    let size: u64 = files().iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+    let measure = || files().iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum::<u64>();
+    let size = measure();
     let (on, admin) = (switch::is_on(), switch::admin_is_on());
     let mut view = json!({ "on": on, "admin": admin, "size": size, "measuring": switch::Signal::exists(BENCH) });
     // 한 번도 켜지 않은 PC에는 파일을 만들지 않는다.
@@ -64,6 +78,7 @@ pub fn view() -> Value {
             store.summarize()?;
             store.view()
         });
+        view["size"] = measure().into();
         match read {
             Ok(Value::Object(found)) => view.as_object_mut().expect("위에서 만든 객체이다").extend(found),
             Ok(_) => {}

@@ -43,7 +43,7 @@ The list is read from Windows each time.
 
 ## Usage
 
-The usage view adds up the tokens actually used in the last 7 days, by model and by project, from history kept on this PC. That history can be several GB, so it is read only when you open the view. The view does not appear on a PC without such history.
+The usage view adds up the tokens actually used in the last 7 days, by model and by project, from history kept on this PC. That history can be several GB, so it is read in the background when you start Knoll or refresh, and the last result is shown until the new one is ready. The view does not appear on a PC without such history.
 
 - Claude Code is read from `~/.claude/projects` and Codex from `~/.codex/sessions`. Locations moved with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are followed.
 - Tokens that claude-mem used in the background are read separately from its database.
@@ -62,7 +62,7 @@ The performance view appears only on Windows. It is off at first. `Turn on colle
 | Changes in app and driver versions, startup entries, power mode and cache size | Once a day | Indefinitely |
 | SSD temperature and life, boot time | Every hour; turned on separately | Indefinitely |
 
-Hourly summaries keep the average, lowest, highest and worst 5% point of each value, along with the busiest programs of that hour. Pick a day in the details of a value to see it by hour. With the PC on all day, the history grows by about 10 MB a year; with the collector and one-minute values, the first year takes about 20 MB.
+Hourly summaries keep the average, lowest, highest and worst 5% point of each value, along with the busiest programs of that hour. Pick a day in the details of a value to see it by hour. With the PC on all day, the history grows by about 10 MB a year; with the collector and one-minute values, the first year takes about 20 MB. `Keep for` limits hourly summaries to 3 years or 1 year, which brings ten years of history from about 110 MB down to about 45 or 25 MB. Daily summaries always stay.
 
 The speed test runs only when you have been away for more than 10 minutes, the CPU and GPU are idle, the PC is plugged in, and no app is full screen. Any input stops it and that result is discarded. Each test writes and deletes a 128 MB file, about 47 GB a year. `Test speed now` runs it right away.
 
@@ -74,7 +74,7 @@ The changes shown next to a worse value are only close in time; they are not nec
 
 ## Privacy
 
-Knoll does not send the list anywhere. To show it at once the next time you open the window, it saves the last list in `%LOCALAPPDATA%\Knoll\list.json`, with nothing beyond what is on screen. Only when performance collection is on does it write to `%LOCALAPPDATA%\Knoll\perf.db`. Programs are recorded by name only, without window titles, command arguments or file names. From conversation history it uses only the model, folder, time and token counts, not the content. For MCP servers and environment variables it reads names only (except PATH). For startup entries and ports it shows the path of the executable and script without the command arguments. Credentials in Git remote addresses are dropped. `%LOCALAPPDATA%\Knoll` also holds working files of WebView2, which draws the interface, and `knoll.log`, which is written after an unexpected error.
+Knoll does not send the list anywhere. To show it at once the next time you open the window, it saves the last list in `%LOCALAPPDATA%\Knoll\list.json` and the last usage totals in `usage.json` next to it, with nothing beyond what is on screen. Only when performance collection is on does it write to `%LOCALAPPDATA%\Knoll\perf.db`. Programs are recorded by name only, without window titles, command arguments or file names. From conversation history it uses only the model, folder, time and token counts, not the content. For MCP servers and environment variables it reads names only (except PATH). For startup entries and ports it shows the path of the executable and script without the command arguments. Credentials in Git remote addresses are dropped. `%LOCALAPPDATA%\Knoll` also holds working files of WebView2, which draws the interface, and `knoll.log`, which is written after an unexpected error.
 
 ## License
 

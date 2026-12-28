@@ -504,8 +504,20 @@ impl Store {
         for table in ["samples", "processes"] {
             tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - KEEP_SAMPLES])?;
         }
+        // 값이 없으면 1시간 요약을 계속 보관한다. 하루 요약은 언제나 남긴다.
+        let keep: Option<i64> = tx.query_row("SELECT value FROM meta WHERE key='keep_hours'", [], |r| r.get(0)).optional()?;
+        if let Some(days) = keep {
+            for table in ["hours", "hour_processes"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE at<?1"), [now() - days * 86_400])?;
+            }
+        }
         tx.commit()?;
-        self.0.execute_batch("PRAGMA incremental_vacuum; PRAGMA wal_checkpoint(TRUNCATE);")
+        // 한 줄을 읽을 때마다 한 쪽씩 비우므로 끝까지 읽어야 파일이 줄어든다.
+        let mut vacuum = self.0.prepare("PRAGMA incremental_vacuum")?;
+        let mut rows = vacuum.query([])?;
+        while rows.next()?.is_some() {}
+        drop(rows);
+        self.0.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
     fn today(&self) -> Result<i64> {
@@ -598,7 +610,7 @@ impl Store {
             .collect::<Result<_>>()?;
         let bench: Option<(i64, f64)> = self.0.query_row("SELECT at, load FROM benches ORDER BY at DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let since: Option<i64> = self.0.query_row("SELECT min(day) FROM days WHERE metric='on_min'", [], |r| r.get(0))?;
-        Ok(json!({ "today": today, "since": since, "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("1", [])? }))
+        Ok(json!({ "today": today, "since": since, "keep": self.meta("keep_hours").unwrap_or(0), "bench": bench, "metrics": metrics, "programs": programs, "events": self.events("1", [])? }))
     }
 }
 
@@ -675,6 +687,13 @@ mod tests {
         assert_eq!((&last["metrics"]["cpu"], &last["programs"][recent.to_string()]), (&json!([[recent, 50.0]]), &json!([["game.exe", 25.0]])));
         let worst = |metric: &str| store.0.query_row("SELECT low, high, worst, minutes FROM hours WHERE at=?1 AND metric=?2", params![recent, metric], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?, r.get::<_, i64>(3)?))).unwrap();
         assert_eq!((worst("cpu"), worst(BUSY_CLOCK)), ((10.0, 90.0, 90.0, 10), (100.0, 100.0, 100.0, 5)));
+        // 보관 기간을 줄이면 1시간 요약만 지워지고 하루 요약은 남는다.
+        store.set_meta("keep_hours", Some(30)).unwrap();
+        store.summarize().unwrap();
+        assert_eq!(store.hours_of(today - 40).unwrap()["programs"], json!({}));
+        assert_eq!(store.hours_of(today - 1).unwrap()["metrics"]["cpu"], json!([[recent, 50.0]]));
+        assert_eq!((day_value(&store, "clock", today - 40), store.view().unwrap()["keep"].as_i64()), (Some(110.0), Some(30)));
+        assert_eq!(store.0.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 
     #[test]

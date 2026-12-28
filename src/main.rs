@@ -162,7 +162,13 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     });
                 }
             } else if request.body() == "usage" {
-                guarded(send, |send| send(format!("used({})", json(&usage::usage()))));
+                guarded(send, |send| {
+                    let items = usage::usage();
+                    send(format!("used({})", json(&items)));
+                    if let Some(folder) = log::folder() {
+                        saved::save_usage(&folder, &items);
+                    }
+                });
             } else if let Some(id) = request.body().strip_prefix("act:").and_then(|id| id.parse::<u64>().ok()) {
                 guarded(send, move |send| {
                     // 꺼내면서 지워 같은 동작이 두 번 실행되지 않게 한다.

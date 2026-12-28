@@ -97,10 +97,13 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .share, .fill { display: block; background: var(--muted); border-radius: 0 2px 2px 0; }
 .share { height: 2px; min-width: 2px; margin-top: 3px; opacity: .6; }
 .graph { padding-bottom: var(--s2); }
-.bar-row { display: grid; grid-template-columns: minmax(0, 168px) minmax(0, 1fr) 72px; gap: var(--s3); align-items: center; width: 100%; height: 28px; padding: 0 var(--s2); text-align: left; }
-.bar-row:hover { background: var(--row-hover); }
-.bar-row .caption { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.track .fill { height: 8px; min-width: 2px; }
+/* 이름을 막대 위에 얹는다. 짧은 막대에서는 이름이 막대 밖으로 이어진다. */
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: center; width: 100%; height: 32px; margin-bottom: 2px; text-align: left; }
+.bar-row .track { position: relative; display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 var(--s2); }
+.bar-row .fill { position: absolute; inset: 0 auto 0 0; min-width: 2px; border-radius: 5px; background: var(--hover); transition: background var(--ease); }
+.bar-row:hover .fill { background: var(--control-line); }
+.bar-row .clip { position: relative; }
+.bar-row .caption { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .map { position: relative; margin: 0 var(--s2); }
 .map .part, .map .cell { position: absolute; }
 .map .part { display: flex; flex-direction: column; }
@@ -196,6 +199,9 @@ dialog .fold { display: flex; align-items: center; gap: 6px; height: 28px; margi
 dialog .fold:hover { background: var(--hover); color: var(--ink); }
 dialog ul { margin-top: var(--s2); padding-left: var(--s4); line-height: 1.5; }
 dialog pre { margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--chrome); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-all; }
+dialog .choices { margin-top: var(--s4); border-top: 1px solid var(--line); }
+dialog .choices label { display: grid; grid-template-columns: 16px 1fr auto; gap: var(--s3); align-items: center; height: 40px; border-bottom: 1px solid var(--line); cursor: pointer; }
+dialog .choices input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
 dialog .actions { justify-content: flex-end; margin-top: var(--s6); }
 dialog .error { color: var(--danger); }
 
@@ -307,7 +313,8 @@ function openTab(id) {
   if ((id === 'perf') !== (tab === 'perf')) show(null);
   tab = id;
   menu.find((g) => g.ids.includes(id)).last = id; // 묶음으로 돌아오면 보던 분류를 다시 연다.
-  needUsage(); draw(); $('list').scrollTop = 0;
+  if (id === 'usage') readUsage();
+  draw(); $('list').scrollTop = 0;
 }
 function drawTabs(hits) {
   const number = (id) => id === 'all' ? hits.filter((i) => i.section !== 'usage').length : id === 'perf' ? perfData?.metrics?.filter((m) => m.state === 'bad').length || '' : id === 'usage' ? '' : hits.filter((i) => i.section === id).length;
@@ -332,28 +339,31 @@ function scan() {
 }
 // 사용 기록은 수 GB일 수 있어 화면을 열 때 읽는다.
 let usageState = '';
-function needUsage() {
-  if (tab !== 'usage' || usageState) return;
+const count = (n) => new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+const total = (u) => u.input + u.write + u.read + u.output;
+// 앱을 켜거나 다시 읽을 때 목록과 함께 읽는다. 읽는 동안에는 지난 값을 보인다.
+function readUsage(again) {
+  if (usageState === 'reading' || (usageState && !again) || !sections.some((s) => s.id === 'usage')) return;
   usageState = 'reading';
   window.ipc.postMessage('usage');
 }
-const count = (n) => new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-const total = (u) => u.input + u.write + u.read + u.output;
 function used(items) {
   usageState = 'done';
-  all = all.filter((i) => i.section !== 'usage').concat(items.map((i) => prepare({ ...i, version: L(`${count(total(i.used))} 토큰`, `${count(total(i.used))} tokens`),
-    detail: L(`출력 ${count(i.used.output)}, 호출 ${i.used.calls.toLocaleString(LOCALE)}회`, `Output ${count(i.used.output)}, ${plural(i.used.calls, 'call')}`) }, { id: 'usage', label: L('사용량', 'Usage') })));
+  putUsage(items);
   if (selected && selected.section !== 'perf') show(all.find((i) => key(i) === key(selected)) ?? selected);
   draw();
+}
+function putUsage(items) {
+  all = all.filter((i) => i.section !== 'usage').concat(items.map((i) => prepare({ ...i, version: L(`${count(total(i.used))} 토큰`, `${count(total(i.used))} tokens`),
+    detail: L(`출력 ${count(i.used.output)}, 호출 ${i.used.calls.toLocaleString(LOCALE)}회`, `Output ${count(i.used.output)}, ${plural(i.used.calls, 'call')}`) }, { id: 'usage', label: L('사용량', 'Usage') })));
 }
 const prepare = (i, s) => ({ ...i, date: day(i.date), section: s.id, label: s.label,
   hay: [i.name, i.detail, i.version, i.source, i.path].join(' ').toLowerCase() });
 
 // Rust가 읽기를 마치면 호출한다.
-function render(data) {
-  usageState = '';
+function render(data, old) {
   sections = [{ id: 'all', label: L('전체', 'All') }, ...data.sections];
-  all = data.sections.flatMap((s) => s.items.map((i) => prepare(i, s)));
+  all = data.sections.flatMap((s) => s.items.map((i) => prepare(i, s))).concat(all.filter((i) => i.section === 'usage'));
   $('host').textContent = $('host').title = data.host;
   const clock = new Date().toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
   $('when').textContent = L(`${clock}에 읽음`, `Read at ${clock}`);
@@ -370,12 +380,12 @@ function render(data) {
   $('refresh').disabled = false;
   if (selected && selected.section !== 'perf') show(all.find((i) => key(i) === key(selected)));
   if (data.sections.some((s) => s.id === 'perf')) loadPerf();
-  needUsage();
+  if (!old) readUsage(true);
   draw();
 }
 // 창을 열 때 마지막 목록을 먼저 보인다. 지우는 단추는 새로 읽은 뒤에 나온다.
 function earlier(saved) {
-  render(saved.list); fill(saved.sizes, saved.plugins);
+  putUsage(saved.usage); render(saved.list, true); fill(saved.sizes, saved.plugins);
   $('refresh').disabled = true; $('when').textContent = L('지난 목록, 새로 읽는 중', 'Last list, refreshing');
 }
 // 폴더 용량과 플러그인 정보는 오래 걸려 목록을 보인 뒤에 나눠서 온다.
@@ -413,7 +423,7 @@ function draw() {
   const shown = hits.filter((i) => tab === 'all' ? i.section !== 'usage' : i.section === tab).sort((a, b) =>
     (tab === 'usage' ? total(b.used) - total(a.used) : sort === 'date' ? b.date.localeCompare(a.date) : sort === 'size' ? (b.size ?? -1) - (a.size ?? -1) : 0) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
   $('title').textContent = menu.find((g) => g.ids.includes(tab))?.label;
-  $('count').textContent = tab === 'usage' ? L('최근 7일', 'Last 7 days') : L(`${shown.length}개`, plural(shown.length, 'item'));
+  $('count').textContent = tab === 'usage' ? usageState === 'reading' && shown.length ? L('최근 7일, 새로 읽는 중', 'Last 7 days, refreshing') : L('최근 7일', 'Last 7 days') : L(`${shown.length}개`, plural(shown.length, 'item'));
   // 전체는 검색할 때만 목록을 보이고 평소에는 요약만 보인다.
   const home = tab === 'all' && !words.length;
   $('sort').hidden = home || tab === 'usage'; // 사용량은 언제나 많이 쓴 순서로 보인다.
@@ -471,8 +481,8 @@ function bars(title, entries) {
   box.append(el('h2', '', title), ...entries.map(([name, value, text, go]) => {
     const b = el('button', 'bar-row'), track = el('span', 'track'), fill = el('span', 'fill');
     b.type = 'button'; b.title = `${name} ${text}`; b.onclick = go;
-    fill.style.width = `${value / entries[0][1] * 100}%`; track.append(fill);
-    b.append(el('span', 'clip', name), track, el('span', 'caption', text));
+    fill.style.width = `${value / entries[0][1] * 100}%`; track.append(fill, el('span', 'clip', name));
+    b.append(track, el('span', 'caption', text));
     return b;
   }));
   return box;
@@ -690,7 +700,7 @@ function confirmBox(heading, body, label, danger, message) {
   cancel.onclick = () => $('ask').close();
   go.onclick = () => {
     running = true; cancel.disabled = go.disabled = true; go.textContent = L('처리하는 중', 'Working');
-    window.ipc.postMessage(message);
+    window.ipc.postMessage(typeof message === 'function' ? message() : message);
   };
   buttons.append(cancel, go);
   $('ask').replaceChildren(title, ...body, error, buttons);
@@ -822,6 +832,9 @@ function drawPerf() {
   buttons.append(d.on ? perfButton(L('수집 끄기', 'Turn off collection'), 'off') : perfButton(L('수집 켜기', 'Turn on collection'), 'on'));
   if (d.size) buttons.append(perfButton(L('지금 속도 재기', 'Test speed now'), 'measure'));
   if (d.on || d.admin) buttons.append(d.admin ? perfButton(L('SSD와 부팅 기록 끄기', 'Turn off SSD and boot records'), 'admin-off') : perfButton(L('SSD와 부팅 기록 켜기', 'Turn on SSD and boot records'), 'admin-on'));
+  if (d.metrics) {
+    const b = el('button', 'action', L('보관 기간', 'Keep for')); b.type = 'button'; b.disabled = d.measuring; b.onclick = askKeep; buttons.append(b);
+  }
   if (!d.on && d.size) buttons.append(perfButton(L('기록 지우기', 'Delete history'), 'clear', true));
   bar.append(text, ...(facts ? [el('p', 'caption', facts)] : []));
   if (perfError || d.error) { const e = el('p', 'bad', perfError || L(`기록을 읽지 못했습니다. (${d.error})`, `Could not read the history. (${d.error})`)); e.setAttribute('role', 'alert'); bar.append(e); }
@@ -900,7 +913,7 @@ const PERF = {
       [L('용량', 'Size'), L('첫해 약 20MB, 그 뒤 해마다 약 10MB', 'About 20 MB in the first year, then about 10 MB a year')],
       [L('실행', 'Runs'), L('로그인할 때 자동으로', 'At sign-in')]]],
     L('추가하는 것\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (기록)\nHKCU\\...\\CurrentVersion\\Run의 "Knoll collector"', 'What it adds\n%LOCALAPPDATA%\\Knoll\\knoll-collector.exe\n%LOCALAPPDATA%\\Knoll\\perf.db (history)\n"Knoll collector" in HKCU\\...\\CurrentVersion\\Run'),
-    [L('CPU, 메모리, 디스크, GPU의 1분 값은 7일 뒤에 지우고 1시간 요약과 하루 요약은 계속 보관합니다. Windows에 남은 지난 오류와 업데이트 기록도 가져옵니다.', 'One-minute values for CPU, memory, disk and GPU are deleted after 7 days. Hourly and daily summaries are kept. It also imports past errors and updates that Windows has kept.'), L('하루 한 번, 10분 넘게 자리를 비웠을 때 2분 동안 속도를 잽니다. 돌아오면 바로 멈춥니다. 잴 때마다 시험 파일 128MB를 썼다가 지웁니다.', 'Once a day, after you have been away for more than 10 minutes, it tests speed for 2 minutes. It stops as soon as you return. Each test writes and deletes a 128 MB file.')]],
+    [L('CPU, 메모리, 디스크, GPU의 1분 값은 7일 뒤에 지우고 1시간 요약과 하루 요약은 계속 보관합니다. 1시간 요약의 보관 기간은 켠 뒤에 바꿀 수 있습니다. Windows에 남은 지난 오류와 업데이트 기록도 가져옵니다.', 'One-minute values for CPU, memory, disk and GPU are deleted after 7 days. Hourly and daily summaries are kept. You can change how long hourly summaries stay after turning it on. It also imports past errors and updates that Windows has kept.'), L('하루 한 번, 10분 넘게 자리를 비웠을 때 2분 동안 속도를 잽니다. 돌아오면 바로 멈춥니다. 잴 때마다 시험 파일 128MB를 썼다가 지웁니다.', 'Once a day, after you have been away for more than 10 minutes, it tests speed for 2 minutes. It stops as soon as you return. Each test writes and deletes a 128 MB file.')]],
   off: [L('성능 수집 끄기', 'Turn off performance collection'), L('수집 끄기', 'Turn off collection'), [L('수집기를 멈추고 자동 실행 등록과 수집기 파일을 지웁니다. 모아 둔 기록은 남깁니다.', 'Stops the collector and deletes its startup entry and file. The history is kept.'), L('꺼 둔 동안의 값은 나중에 채울 수 없습니다.', 'Values missed while it is off cannot be filled in later.')]],
   measure: [L('지금 속도 재기', 'Test speed now'), L('재기', 'Test'), [L('2분 남짓 CPU를 모두 쓰고 시험 파일 128MB를 썼다가 지웁니다. 그동안 PC가 느려지고 팬 소리가 커질 수 있습니다.', 'Uses the whole CPU for a little over 2 minutes, then writes and deletes a 128 MB file. The PC may slow down and the fans may get louder.'), L('다른 프로그램이 바쁘면 값이 낮게 나옵니다. 정확히 재려면 게임이나 무거운 작업을 먼저 끝내세요.', 'Results are lower when other programs are busy. For an accurate test, close games and heavy work first.')]],
   'admin-on': [L('SSD와 부팅 기록 켜기', 'Turn on SSD and boot records'), L('켜기', 'Turn on'), [L('관리자 권한이 있어야 읽을 수 있는 값을 더합니다.', 'Adds values that can be read only with administrator rights.'), [
@@ -911,6 +924,19 @@ const PERF = {
   'admin-off': [L('SSD와 부팅 기록 끄기', 'Turn off SSD and boot records'), L('끄기', 'Turn off'), [L('예약 작업과 Program Files\\Knoll 폴더의 파일을 지웁니다. 모아 둔 기록은 남깁니다. Windows 승인 창이 한 번 나옵니다.', 'Deletes the scheduled task and the files in Program Files\\Knoll. The history is kept. Windows asks for approval once.')]],
   clear: [L('성능 기록 지우기', 'Delete performance history'), L('기록 지우기', 'Delete history'), [L('지금까지 모은 성능 기록을 휴지통으로 옮깁니다. 평소 값도 사라지므로 다시 켜면 기준부터 새로 모읍니다.', 'Moves all performance history to the Recycle Bin. The usual values go with it, so collection starts learning again from the beginning.')], '%LOCALAPPDATA%\\Knoll\\perf.db'],
 };
+function askKeep() {
+  const box = el('div', 'choices');
+  let days = perfData.keep;
+  box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', L('보관 기간', 'Keep for'));
+  box.append(...[[0, L('계속', 'Forever'), L('10년이면 약 110MB', 'About 110 MB after 10 years')], [1095, L('3년', '3 years'), L('10년이면 약 45MB', 'About 45 MB after 10 years')], [365, L('1년', '1 year'), L('10년이면 약 25MB', 'About 25 MB after 10 years')]].map(([value, name, size]) => {
+    const row = el('label'), input = el('input');
+    input.type = 'radio'; input.name = 'keep'; input.checked = value === days; input.onchange = () => { days = value; };
+    row.append(input, el('span', '', name), el('span', 'caption', size));
+    return row;
+  }));
+  perfError = '';
+  confirmBox(L('1시간 요약 보관 기간', 'How long to keep hourly summaries'), [el('p', '', L('기간이 지난 1시간 요약은 지우며 되돌릴 수 없습니다. 하루 요약은 언제나 남아 긴 추이는 계속 볼 수 있습니다.', 'Older hourly summaries are deleted and cannot be restored. Daily summaries always stay, so long-term trends remain.')), box], L('저장', 'Save'), false, () => `perf:keep:${days}`);
+}
 function askPerf(name) {
   const [title, label, texts, list, more] = PERF[name], pre = list ? [el('pre', '', list)] : [], box = el('div');
   // 배열은 이름과 값의 표로 보인다.
