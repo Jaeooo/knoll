@@ -46,7 +46,7 @@ pub struct Item {
 
 #[derive(Serialize)]
 pub struct Usage {
-    count: u64,
+    pub count: u64,
     last: u64,
 }
 
@@ -62,6 +62,8 @@ pub struct Inventory {
     pub host: String,
     pub sections: Vec<Section>,
     pub warnings: Vec<String>,
+    /// 정리할 것을 물어볼 수 있는 AI 도구
+    pub advisers: Vec<&'static str>,
 }
 
 impl Inventory {
@@ -128,6 +130,7 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
             section("perf", tr("성능", "Performance"), vec![]),
         ],
         warnings,
+        advisers: crate::advice::tools(),
     };
     // 기록이 커서 사용량 화면을 열 때 읽는다.
     if crate::usage::available(&home) {
@@ -183,7 +186,7 @@ const READ: Duration = Duration::from_secs(90);
 /// 제거처럼 PC를 바꾸는 명령은 도중에 끊으면 반쯤 지워진 채 남으므로 넉넉히 기다린다.
 pub const CHANGE: Duration = Duration::from_secs(1800);
 
-pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String, String> {
+fn prepared(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Command {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null());
     #[cfg(windows)]
@@ -196,7 +199,11 @@ pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &
     if let Some(path) = SHELL_PATH.get() {
         command.env("PATH", path);
     }
-    finish(command, limit).and_then(|output| {
+    command
+}
+
+pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String, String> {
+    finish(prepared(program, args), limit, None).and_then(|output| {
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).into());
         }
@@ -206,16 +213,28 @@ pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &
     })
 }
 
+/// 글을 표준 입력으로 넣고 (표준 출력, 표준 오류)를 받는다. 실패해도 까닭이 출력에 있을 수 있어 그대로 돌려준다.
+pub fn ask_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &[&str], folder: &Path, input: String) -> Result<(String, String), String> {
+    let mut command = prepared(program, args);
+    command.stdin(Stdio::piped()).current_dir(folder);
+    let output = finish(command, limit, Some(input))?;
+    Ok((String::from_utf8_lossy(&output.stdout).into(), String::from_utf8_lossy(&output.stderr).into()))
+}
+
 /// 끝날 때까지 기다린다. 시간을 넘기면 그 명령이 띄운 프로세스까지 끝낸다.
-fn finish(mut command: Command, limit: Duration) -> Result<Output, String> {
+fn finish(mut command: Command, limit: Duration, input: Option<String>) -> Result<Output, String> {
     // 띄운 프로세스까지 한 번에 끝낼 수 있게 묶는다.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     #[cfg(unix)]
     let group = format!("-{}", child.id());
     #[cfg(windows)]
     let job = crate::job::Job::holding(&child);
+    // 다 읽기 전에 답을 쓰기 시작하는 프로그램과 서로 기다리지 않게 따로 쓴다.
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        thread::spawn(move || std::io::Write::write_all(&mut stdin, input.as_bytes()));
+    }
     let (send, receive) = mpsc::channel();
     thread::spawn(move || send.send(child.wait_with_output()));
     receive.recv_timeout(limit).map_err(|_| {
@@ -241,6 +260,10 @@ pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
 }
 
 pub fn tool_within(limit: Duration, name: &str, args: &[&str]) -> Option<Result<String, String>> {
+    Some(run_within(limit, find_tool(name)?, args))
+}
+
+pub fn find_tool(name: &str) -> Option<PathBuf> {
     let names = if cfg!(windows) { ["exe", "cmd", "bat"].map(|x| format!("{name}.{x}")).to_vec() } else { vec![name.to_string()] };
     let file = env::split_paths(&search_path()?)
         // 빈 칸이나 상대 경로는 지금 폴더를 뜻해 엉뚱한 파일이 실행될 수 있다.
@@ -251,7 +274,7 @@ pub fn tool_within(limit: Duration, name: &str, args: &[&str]) -> Option<Result<
     if file == Path::new("/usr/bin/python3") && run("/usr/bin/xcode-select", &["-p"]).is_err() {
         return None;
     }
-    Some(run_within(limit, file, args))
+    Some(file)
 }
 
 #[cfg(windows)]
@@ -1033,7 +1056,7 @@ mod tests {
         #[cfg(unix)]
         command.args(["-c", "(sleep 3; echo x > \"$0\") & wait"]).arg(&file);
         let start = std::time::Instant::now();
-        assert!(finish(command, Duration::from_millis(500)).is_err() && start.elapsed() < Duration::from_secs(2));
+        assert!(finish(command, Duration::from_millis(500), None).is_err() && start.elapsed() < Duration::from_secs(2));
         thread::sleep(Duration::from_secs(4));
         assert!(!file.exists());
     }

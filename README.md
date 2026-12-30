@@ -36,6 +36,15 @@ WSL distributions, runtimes, projects, services, open ports and environment vari
 
 The first screen starts with "Worth a look" when there is something to act on: performance that got worse, unusual moments of the last 7 days, startup entries whose file is missing, and plugins whose skills were never used. Plugins with hooks or MCP servers are left out, because their use is not counted.
 
+## Ask AI
+
+If Claude Code or Codex is installed and signed in, the first screen has an `Ask AI` button. Choose the tool, type a question or leave it empty, and Knoll sends the list to that tool. The answer is a short summary and up to 12 suggestions, each with the button that item already has. The AI only suggests; nothing is removed until you press the button and confirm.
+
+- Sent: names, descriptions, versions, sizes, dates, use counts, and whether each performance value is worse than usual. You can read the full text before sending. Project names are left out unless you tick the box, but a name that also appears as an app, a running program or in a skill description is still sent.
+- Not sent: file paths, environment variables, the PC name and Git addresses.
+- The tool runs without file access, commands, MCP servers or your settings, and leaves no session behind. Codex uses the model set in its `config.toml`; Claude Code uses its default.
+- It counts toward your own subscription or API usage. The tokens used are shown under the answer.
+
 ## System items
 
 The list is read from Windows each time.
@@ -80,7 +89,7 @@ The changes shown next to a worse value are only close in time; they are not nec
 
 ## Privacy
 
-Knoll does not send the list anywhere. To show it at once the next time you open the window, it saves the last list in `%LOCALAPPDATA%\Knoll\list.json` and the last usage totals in `usage.json` next to it, with nothing beyond what is on screen. Only when performance collection is on does it write to `%LOCALAPPDATA%\Knoll\perf.db`. Programs are recorded by name only, without window titles, command arguments or file names. From conversation history it uses only the model, folder, time and token counts, not the content. For MCP servers and environment variables it reads names only (except PATH). For startup entries and ports it shows the path of the executable and script without the command arguments. Credentials in Git remote addresses are dropped. `%LOCALAPPDATA%\Knoll` also holds working files of WebView2, which draws the interface, and `knoll.log`, which is written after an unexpected error.
+Knoll does not send the list anywhere unless you press `Send` in `Ask AI`, which passes it to Claude Code (Anthropic) or Codex (OpenAI). To show it at once the next time you open the window, it saves the last list in `%LOCALAPPDATA%\Knoll\list.json` and the last usage totals in `usage.json` next to it, with nothing beyond what is on screen. Only when performance collection is on does it write to `%LOCALAPPDATA%\Knoll\perf.db`. Programs are recorded by name only, without window titles, command arguments or file names. From conversation history it uses only the model, folder, time and token counts, not the content. For MCP servers and environment variables it reads names only (except PATH). For startup entries and ports it shows the path of the executable and script without the command arguments. Credentials in Git remote addresses are dropped. `%LOCALAPPDATA%\Knoll` also holds working files of WebView2, which draws the interface, and `knoll.log`, which is written after an unexpected error.
 
 ## License
 

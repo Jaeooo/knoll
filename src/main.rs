@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod actions;
+mod advice;
 mod collect;
 #[cfg(windows)]
 mod icons;
@@ -111,6 +112,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let background = if window.theme() == Theme::Dark { (18, 18, 18, 255) } else { (255, 255, 255, 255) };
     let proxy = event_loop.create_proxy();
     let actions = Arc::new(Mutex::new(HashMap::new()));
+    let known: Arc<Mutex<Option<Arc<advice::Known>>>> = Arc::default();
     // 지정하지 않으면 실행 파일 옆에 데이터 폴더가 생긴다.
     let mut context = WebContext::new(log::folder());
     let webview = WebViewBuilder::new_with_web_context(&mut context)
@@ -128,6 +130,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
         .with_url("app://localhost/")
         .with_ipc_handler(move |request| {
             let (proxy, roots, actions) = (proxy.clone(), roots.clone(), actions.clone());
+            let known = known.clone();
             let send = move |script: String| {
                 let _ = proxy.send_event(script);
             };
@@ -159,6 +162,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(folder) = folder {
                         saved::save(&folder, &inventory, &all, &plugins);
                     }
+                    *known.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(advice::Known { inventory, sizes: all, plugins }));
                 });
             } else if let Some(command) = request.body().strip_prefix("perf").filter(|_| cfg!(windows)) {
                 #[cfg(not(windows))]
@@ -180,6 +184,24 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                         send(format!("perf({})", json(&perf::view())));
                     });
                 }
+            } else if let Some((preview, request)) = request.body().strip_prefix("advice:").and_then(|b| b.split_once(':')).and_then(|(kind, body)| Some((kind == "preview", serde_json::from_str::<advice::Request>(body).ok()?))) {
+                guarded(send, move |send| {
+                    #[cfg(windows)]
+                    let performance = perf::view();
+                    #[cfg(not(windows))]
+                    let performance = serde_json::Value::Null;
+                    // 답을 기다리는 동안 새 목록을 넣을 수 있게 잠금은 바로 푼다.
+                    let list = known.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let Some(list) = list else {
+                        return send(format!("advised(null, {})", json(&tr("목록을 다 읽은 뒤에 다시 눌러 주세요.", "Try again once the list has been read."))));
+                    };
+                    if preview {
+                        send(format!("advicePreview({})", json(&advice::letter(&list, &request, &performance).0)));
+                    } else {
+                        let answer = advice::ask(&list, &request, &performance);
+                        send(format!("advised({}, {})", json(&answer.as_ref().ok()), json(&answer.as_ref().err())));
+                    }
+                });
             } else if request.body() == "usage" {
                 guarded(send, |send| {
                     let items = usage::usage();

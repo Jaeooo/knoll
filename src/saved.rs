@@ -56,7 +56,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("knoll-saved-{}", std::process::id()));
         let item = Item { name: "도구".into(), actions: Action::run("제거", "npm", &["uninstall"], "x").into_iter().collect(), ..Default::default() };
         assert_eq!(item.actions.len(), 1);
-        let list = Inventory { host: "PC".into(), sections: vec![Section { id: "packages", label: "CLI", items: vec![item] }], warnings: vec!["경고".into()] };
+        let list = Inventory { host: "PC".into(), sections: vec![Section { id: "packages", label: "CLI", items: vec![item] }], warnings: vec!["경고".into()], advisers: vec![] };
         save(&folder, &list, &HashMap::from([("a".into(), 3)]), &HashMap::new());
         save_usage(&folder, &[Item { name: "opus".into(), ..Default::default() }]);
         let found = load(&folder);
