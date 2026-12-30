@@ -4,7 +4,8 @@ use crate::collect::Inventory;
 use crate::lang::tr;
 use crate::parse::without_version;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, sync::Mutex};
 
@@ -23,6 +24,9 @@ pub struct Done {
     pub what: String,
     #[serde(default)]
     pub restored: bool,
+    /// 지운 앱의 것으로 보이는 남은 폴더. 틀릴 수 있어 보여 주기만 하고 지우지 않는다.
+    #[serde(default)]
+    pub left: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -73,14 +77,65 @@ pub fn add(folder: &Path, mut done: Done) {
 
 /// 제거 프로그램은 Knoll 밖에서 끝나고 취소할 수도 있다. 목록에서 사라졌을 때만 지운 것으로 적는다.
 pub fn settle(folder: &Path, inventory: &Inventory) {
-    let waiting = |d: &Done| d.what == "uninstall";
-    if inventory.partial.contains(&"apps") || !read(folder).iter().any(waiting) {
+    let opened = |d: &Done| d.what.starts_with("uninstall");
+    if inventory.partial.contains(&"apps") || !read(folder).iter().any(opened) {
         return;
     }
     // 그사이 새 버전으로 바뀐 앱을 지운 것으로 보지 않는다.
     let same = |a: &str, b: &str| without_version(a).eq_ignore_ascii_case(without_version(b));
     let here = |d: &Done| inventory.sections.iter().filter(|s| s.id == "apps").flat_map(|s| &s.items).any(|i| same(&i.name, &d.name));
-    change(folder, |list| list.iter_mut().filter(|d| waiting(d) && !here(d)).for_each(|d| d.what = "uninstalled".into()));
+    change(folder, |list| {
+        for done in list.iter_mut().filter(|d| opened(d)) {
+            // 다시 설치한 앱의 폴더는 남은 폴더가 아니다.
+            done.left = if here(done) { vec![] } else { left(done, inventory, &roots()) };
+            if !here(done) {
+                done.what = "uninstalled".into();
+            }
+        }
+    });
+}
+
+/// 앱이 설정과 데이터를 두는 자리
+fn roots() -> Vec<PathBuf> {
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let local = folder("LOCALAPPDATA");
+    let inside = |name: &str| local.as_ref().map(|l| l.join(name));
+    [folder("APPDATA"), local.clone(), inside("Programs"), inside(r"..\LocalLow"), folder("ProgramData"), folder("ProgramFiles"), folder("ProgramFiles(x86)")].into_iter().flatten().collect()
+}
+
+/// 설치했던 폴더와, 앱과 이름이 똑같은 폴더만 본다. 남은 앱이나 그 회사의 폴더일 수 있으면 뺀다.
+fn left(done: &Done, inventory: &Inventory, roots: &[PathBuf]) -> Vec<String> {
+    let plain = |name: &str| name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let lower = |path: &Path| PathBuf::from(std::path::absolute(path).unwrap_or_default().to_string_lossy().to_lowercase());
+    let apps: Vec<_> = inventory.sections.iter().filter(|s| s.id == "apps").flat_map(|s| &s.items).collect();
+    let paths: Vec<PathBuf> = apps.iter().filter(|i| !i.path.is_empty()).map(|i| lower(Path::new(&i.path))).collect();
+    let names: HashSet<String> = apps.iter().flat_map(|i| [plain(&i.name), plain(without_version(&i.name)), plain(&i.detail)]).collect();
+    let name = plain(without_version(&done.name));
+    let same = roots.iter().flat_map(|r| fs::read_dir(r).into_iter().flatten().flatten()).map(|f| f.path()).filter(|p| name.chars().count() > 2 && p.file_name().is_some_and(|f| plain(&f.to_string_lossy()) == name));
+    let mut found: Vec<PathBuf> = vec![];
+    for path in Some(PathBuf::from(&done.path)).filter(|p| p.is_absolute()).into_iter().chain(same) {
+        let path = std::path::absolute(path).unwrap_or_default();
+        let key = lower(&path);
+        let shared = paths.iter().any(|p| p.starts_with(&key) || key.starts_with(p)) || path.file_name().is_none_or(|f| names.contains(&plain(&f.to_string_lossy())));
+        // C:\Program Files처럼 얕은 폴더와 여러 앱이 함께 쓰는 폴더
+        let common = path.components().count() < 4 || roots.iter().any(|r| lower(r).starts_with(&key)) || ["package cache", "windowsapps"].iter().any(|c| key.components().any(|k| k.as_os_str() == *c));
+        let real = path.symlink_metadata().is_ok_and(|m| m.is_dir()) && fs::read_dir(&path).is_ok_and(|mut d| d.next().is_some());
+        if real && !shared && !common && !found.iter().any(|f| key.starts_with(lower(f))) {
+            found.push(path);
+        }
+    }
+    found.into_iter().map(|p| p.display().to_string()).collect()
+}
+
+/// 남은 폴더를 탐색기로 연다. 화면은 번호만 보낸다.
+pub fn open_left(folder: &Path, at: u64, number: usize) {
+    let path = read(folder).into_iter().find(|d| d.at == at).and_then(|d| d.left.into_iter().nth(number));
+    #[cfg(windows)]
+    if let Some(path) = path.filter(|p| Path::new(p).is_dir()) {
+        let _ = crate::native::open(&path, "");
+    }
+    #[cfg(not(windows))]
+    drop(path);
 }
 
 /// 새것부터 보인다.
@@ -149,7 +204,7 @@ mod tests {
     #[test]
     fn keeps_the_newest_records_in_order() {
         let folder = std::env::temp_dir().join(format!("knoll-done-{}", std::process::id()));
-        let done = |n: usize| Done { at: 5, section: "dev".into(), name: n.to_string(), path: String::new(), size: None, what: "off".into(), restored: false };
+        let done = |n: usize| Done { at: 5, section: "dev".into(), name: n.to_string(), path: String::new(), size: None, what: "off".into(), restored: false, left: vec![] };
         (0..MOST + 3).for_each(|n| add(&folder, done(n)));
         let found = list(&folder);
         fs::remove_dir_all(&folder).unwrap();
@@ -162,7 +217,7 @@ mod tests {
         use crate::collect::{Item, Section};
         let folder = std::env::temp_dir().join(format!("knoll-settle-{}", std::process::id()));
         for name in ["Gone 1.0", "Updated 1.0"] {
-            add(&folder, Done { at: 1, section: "apps".into(), name: name.into(), path: String::new(), size: None, what: "uninstall".into(), restored: false });
+            add(&folder, Done { at: 1, section: "apps".into(), name: name.into(), path: String::new(), size: None, what: "uninstall".into(), restored: false, left: vec![] });
         }
         let list_of = |partial| Inventory { host: String::new(), sections: vec![Section { id: "apps", label: "", items: vec![Item { name: "Updated 2.0".into(), ..Default::default() }] }], warnings: vec![], advisers: vec![], partial };
         settle(&folder, &list_of(vec!["apps"]));
@@ -171,6 +226,26 @@ mod tests {
         let found: Vec<_> = read(&folder).into_iter().map(|d| d.what).collect();
         fs::remove_dir_all(&folder).unwrap();
         assert_eq!((unread, found), (vec!["uninstall".to_string(); 2], vec!["uninstalled".into(), "uninstall".into()]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn left_folders_belong_to_no_other_app() {
+        use crate::collect::{Item, Section};
+        let root = std::env::temp_dir().join(format!("knoll-left-{}", std::process::id()));
+        for name in [r"Local\My-App\data", r"Local\My-App 2\x", r"Local\Maker\x", r"Local\Empty", r"Roaming\Suite\Other", r"Local\Suite\x", r"Files\Old\bin"] {
+            fs::create_dir_all(root.join(name)).unwrap();
+        }
+        let app = |name: &str, maker: &str, path: &str| Item { name: name.into(), detail: maker.into(), path: root.join(path).display().to_string(), ..Default::default() };
+        let inventory = Inventory { host: String::new(), sections: vec![Section { id: "apps", label: "", items: vec![app("Other", "Maker", r"Roaming\Suite\Other")] }], warnings: vec![], advisers: vec![], partial: vec![] };
+        let roots = [root.join("Local"), root.join("Roaming")];
+        let find = |name: &str, path: &str| {
+            let done = Done { at: 1, section: "apps".into(), name: name.into(), path: if path.is_empty() { String::new() } else { root.join(path).display().to_string() }, size: None, what: "uninstalled".into(), restored: false, left: vec![] };
+            left(&done, &inventory, &roots).iter().map(|p| Path::new(p).strip_prefix(&root).unwrap().display().to_string()).collect::<Vec<_>>()
+        };
+        let found = [find("My App 3.1", r"Files\Old"), find("Maker", ""), find("Empty", ""), find("Suite", ""), find("x", "Local"), find("Gone", r"Files\None")];
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, [vec![r"Files\Old".to_string(), r"Local\My-App".into()], vec![], vec![], vec![r"Local\Suite".into()], vec![], vec![]]);
     }
 
     /// 진짜 휴지통에 시험 폴더를 넣었다가 되돌린다.
@@ -183,7 +258,7 @@ mod tests {
         fs::write(target.join("a.txt"), "내용").unwrap();
         let path = fs::canonicalize(&target).unwrap().display().to_string().replace(r"\\?\", "");
         Action::new("", Kind::Trash { path: path.clone().into() }).execute().unwrap();
-        add(&root, Done { at: now(), section: "dev".into(), name: "x".into(), path, size: None, what: "trash".into(), restored: false });
+        add(&root, Done { at: now(), section: "dev".into(), name: "x".into(), path, size: None, what: "trash".into(), restored: false, left: vec![] });
         let before = list(&root);
         assert!(before[0].restorable && !target.exists());
         restore(&root, before[0].done.at).unwrap();

@@ -34,13 +34,26 @@ Press a button in an item's details and confirm to run it.
 
 WSL distributions, runtimes, projects, services, open ports and environment variables are view only. So are startup programs that apply to all users, scheduled tasks created with administrator rights, and Store app startup; their details say where to change them. Use counts come from the skill history that Claude Code keeps on this PC. They do not include hooks, MCP servers or anything used in Codex.
 
-The first screen starts with "Worth a look" when there is something to act on: performance that got worse, unusual moments of the last 7 days, startup entries whose file is missing, and plugins whose skills were never used. Plugins with hooks or MCP servers are left out, because their use is not counted.
+The first screen starts with "Worth a look" when there is something to act on: performance that got worse, unusual moments of the last 7 days, startup entries whose file is missing, plugins whose skills were never used, apps not opened for over 90 days, and folders left by apps you removed in the last 7 days. Plugins with hooks or MCP servers are left out, because their use is not counted.
+
+On Windows, the app list shows when each app was last opened. Knoll reads this from the launch record Windows keeps for the Start menu (UserAssist) and from Steam. Apps that start on their own or are opened by other apps leave no record, so "No record" does not mean unused.
+
+`Clean up several` lists everything in the current view that can be removed or turned off, with its path or command. It runs only what you tick. Apps that need their own uninstaller are left out and are opened one at a time.
+
+### Cleanup history
+
+`Cleanup history` on the first screen lists what you cleaned up in Knoll, up to the last 500. On Windows, a folder moved to the Recycle Bin can be put back until you empty it, and a startup entry you turned off can be turned on again. An app counts as uninstalled only after it is gone from the list. If a folder with the same name as that app is still in a common data location, Knoll shows it and can open it, but does not delete it. Such a folder may belong to something else, so check inside first.
+
+### What changed
+
+Knoll saves the names and sizes on the list once a day and compares them with the list from about 7 days ago. The first screen shows new and removed apps, packages, plugins and startup entries, and anything that grew or shrank by 512 MB or more. Days when Knoll is not opened are not recorded.
 
 ## Ask AI
 
 If Claude Code or Codex is installed and signed in, the first screen has an `Ask AI` button. Choose the tool, type a question or leave it empty, and Knoll sends the list to that tool. The answer is a short summary and up to 12 suggestions, each with the button that item already has. The AI only suggests; nothing is removed until you press the button and confirm.
 
-- Sent: names, descriptions, versions, sizes, dates, use counts, and whether each performance value is worse than usual. You can read the full text before sending. Project names are left out unless you tick the box, but a name that also appears as an app, a running program or in a skill description is still sent.
+- Sent: names, descriptions, versions, sizes, dates, last opened dates, which apps are running, use counts, and whether each performance value is worse than usual. You can read the full text before sending. Project names are left out unless you tick the box, but a name that also appears as an app, a running program or in a skill description is still sent.
+- In the details of an unusual moment or a value that got worse, `Ask AI why` sends that record instead of the list: the values, the names of busy programs, and what changed around that time. The answer is a guess.
 - Not sent: file paths, environment variables, the PC name and Git addresses.
 - The tool runs without file access, commands, MCP servers or your settings, and leaves no session behind. Codex uses the model set in its `config.toml`; Claude Code uses its default.
 - It counts toward your own subscription or API usage. The tokens used are shown under the answer.
@@ -89,7 +102,7 @@ The changes shown next to a worse value are only close in time; they are not nec
 
 ## Privacy
 
-Knoll does not send the list anywhere unless you press `Send` in `Ask AI`, which passes it to Claude Code (Anthropic) or Codex (OpenAI). To show it at once the next time you open the window, it saves the last list in `%LOCALAPPDATA%\Knoll\list.json` and the last usage totals in `usage.json` next to it, with nothing beyond what is on screen. Only when performance collection is on does it write to `%LOCALAPPDATA%\Knoll\perf.db`. Programs are recorded by name only, without window titles, command arguments or file names. From conversation history it uses only the model, folder, time and token counts, not the content. For MCP servers and environment variables it reads names only (except PATH). For startup entries and ports it shows the path of the executable and script without the command arguments. Credentials in Git remote addresses are dropped. `%LOCALAPPDATA%\Knoll` also holds working files of WebView2, which draws the interface, and `knoll.log`, which is written after an unexpected error.
+Knoll does not send the list anywhere unless you press `Send` in `Ask AI`, which passes it to Claude Code (Anthropic) or Codex (OpenAI). To show it at once the next time you open the window, it saves the last list in `%LOCALAPPDATA%\Knoll\list.json` and the last usage totals in `usage.json` next to it, with nothing beyond what is on screen. `done.json` holds the cleanup history, including the folder paths, and `seen.json` holds the daily names and sizes, which are dropped once they are no longer needed for the comparison. Only when performance collection is on does it write to `%LOCALAPPDATA%\Knoll\perf.db`. Programs are recorded by name only, without window titles, command arguments or file names. From conversation history it uses only the model, folder, time and token counts, not the content. For MCP servers and environment variables it reads names only (except PATH). For startup entries and ports it shows the path of the executable and script without the command arguments. Credentials in Git remote addresses are dropped. `%LOCALAPPDATA%\Knoll` also holds working files of WebView2, which draws the interface, and `knoll.log`, which is written after an unexpected error.
 
 ## License
 

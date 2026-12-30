@@ -81,7 +81,7 @@ impl Inventory {
         let items = self.sections.iter().flat_map(|s| s.items.iter().map(|i| (s.id, i)));
         let each = items.flat_map(|(section, i)| i.actions.iter().map(move |a| (section, i, a)));
         each.map(|(section, i, a)| {
-            let done = Done { at: 0, section: section.into(), name: i.name.clone(), path: i.path.clone(), size: i.size, what: what(a).into(), restored: false };
+            let done = Done { at: 0, section: section.into(), name: i.name.clone(), path: i.path.clone(), size: i.size, what: what(a).into(), restored: false, left: vec![] };
             (a.id, (a.clone(), done))
         })
         .collect()

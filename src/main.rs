@@ -2,6 +2,7 @@
 
 mod actions;
 mod advice;
+mod changes;
 mod collect;
 mod history;
 #[cfg(windows)]
@@ -167,6 +168,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                         plugins.join().unwrap_or_default()
                     });
                     if let Some(folder) = folder {
+                        send(format!("changed({})", json(&changes::record(&folder, &inventory, &all, history::now()))));
                         saved::save(&folder, &inventory, &all, &plugins);
                     }
                     *known.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(advice::Known { inventory, sizes: all, plugins }));
@@ -194,18 +196,18 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
             } else if let Some((preview, request)) = request.body().strip_prefix("advice:").and_then(|b| b.split_once(':')).and_then(|(kind, body)| Some((kind == "preview", serde_json::from_str::<advice::Request>(body).ok()?))) {
                 guarded(send, move |send| {
                     #[cfg(windows)]
-                    let performance = perf::view();
+                    let (performance, moment) = (perf::view(), request.moment.map_or(serde_json::Value::Null, perf::moment));
                     #[cfg(not(windows))]
-                    let performance = serde_json::Value::Null;
+                    let (performance, moment) = (serde_json::Value::Null, serde_json::Value::Null);
                     // 답을 기다리는 동안 새 목록을 넣을 수 있게 잠금은 바로 푼다.
                     let list = known.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let Some(list) = list else {
                         return send(format!("advised(null, {})", json(&tr("목록을 다 읽은 뒤에 다시 눌러 주세요.", "Try again once the list has been read."))));
                     };
                     if preview {
-                        send(format!("advicePreview({})", json(&advice::letter(&list, &request, &performance).0)));
+                        send(format!("advicePreview({})", json(&advice::letter(&list, &request, &performance, &moment).0)));
                     } else {
-                        let answer = advice::ask(&list, &request, &performance);
+                        let answer = advice::ask(&list, &request, &performance, &moment);
                         send(format!("advised({}, {})", json(&answer.as_ref().ok()), json(&answer.as_ref().err())));
                     }
                 });
@@ -215,6 +217,12 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     send(format!("used({})", json(&items)));
                     if let Some(folder) = log::folder() {
                         saved::save_usage(&folder, &items);
+                    }
+                });
+            } else if let Some((at, number)) = request.body().strip_prefix("left:").and_then(|b| b.split_once(':')).and_then(|(at, n)| Some((at.parse::<u64>().ok()?, n.parse::<usize>().ok()?))) {
+                guarded(send, move |_| {
+                    if let Some(folder) = log::folder() {
+                        history::open_left(&folder, at, number);
                     }
                 });
             } else if let Some(at) = request.body().strip_prefix("undo:").and_then(|at| at.parse::<u64>().ok()) {
@@ -236,7 +244,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     let _paused = collect::pause_sizes();
                     // 하나가 실패해도 나머지는 마저 한다.
                     let errors: Vec<String> = picked.into_iter().filter_map(|picked| {
-                        let Some((action, done)) = picked else { return Some(tr("목록이 바뀌었습니다. 다시 읽어 주세요.", "The list has changed. Please refresh.").into()) };
+                        let Some((action, done)) = picked.filter(|(a, _)| !several || history::what(a) != "uninstall") else { return Some(tr("목록이 바뀌었습니다. 다시 읽어 주세요.", "The list has changed. Please refresh.").into()) };
                         if let Err(e) = action.execute() {
                             return Some(if several { format!("{}: {e}", done.name) } else { e });
                         }

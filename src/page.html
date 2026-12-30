@@ -55,6 +55,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .head { display: flex; align-items: baseline; gap: var(--s2); padding: var(--s6) var(--s6) var(--s3); }
 .head h1 { font: var(--title); }
 .sort { margin-left: auto; display: flex; gap: 2px; align-self: center; }
+#several:not([hidden]) + #sort { margin-left: var(--s2); }
 .sort button { height: 28px; padding: 0 var(--s2); color: var(--muted); }
 .sort button:hover { background: var(--hover); color: var(--ink); }
 .sort button[aria-pressed=true] { color: var(--ink); font-weight: 600; }
@@ -107,7 +108,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .map { position: relative; margin: 0 var(--s2); }
 .map .part, .map .cell { position: absolute; }
 .map .part { display: flex; flex-direction: column; }
-.map .part > button { display: flex; gap: var(--s2); height: 24px; flex: none; align-items: center; padding: 0 var(--s1); margin-right: 2px; font: 500 12px/16px var(--font-ui); text-align: left; }
+.map .part > button { overflow: hidden; white-space: nowrap; display: flex; gap: var(--s2); height: 24px; flex: none; align-items: center; padding: 0 var(--s1); margin-right: 2px; font: 500 12px/16px var(--font-ui); text-align: left; }
 .map .part > button:hover, .small-parts button:hover { background: var(--row-hover); }
 .map .cells { position: relative; flex: 1; }
 /* 칸이 작으면 글자를 숨긴다. 이름은 title에 남는다. */
@@ -220,10 +221,18 @@ dialog .choices + .caption { margin-top: var(--s2); }
 dialog .choices { margin-top: var(--s2); border-top: 1px solid var(--line); }
 dialog .choices label { display: grid; grid-template-columns: 16px 1fr auto; gap: var(--s3); align-items: center; height: 40px; border-bottom: 1px solid var(--line); cursor: pointer; }
 dialog .choices input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+dialog .several { max-height: 50vh; overflow-y: auto; scrollbar-width: thin; border-bottom: 1px solid var(--line); }
+dialog .several label { height: auto; min-height: 48px; padding: 6px var(--s1) 6px 0; }
+dialog .several .name { font-weight: 500; }
+dialog .several .caption { word-break: break-all; }
+dialog:has(.several) { width: min(600px, calc(100% - 32px)); }
 dialog .actions { justify-content: flex-end; margin-top: var(--s6); }
 dialog .error { color: var(--danger); white-space: pre-line; }
 .past { margin-top: var(--s4); border-top: 1px solid var(--line); }
-.past .advice { min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.past .done { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.past .done > p { margin: var(--s1) 0; }
+.past .advice { min-height: 36px; }
+.past .path { overflow-wrap: anywhere; word-break: break-all; }
 .past .name { font-weight: 500; }
 .past .advice > .action { margin: 0; }
 
@@ -284,6 +293,7 @@ dialog .error { color: var(--danger); white-space: pre-line; }
     <h1 id="title" data-en="All">전체</h1><span id="count" class="caption" role="status"></span>
     <div id="range" class="sort" role="group" aria-label="기간" data-en-aria-label="Time range" hidden><button type="button" data-range="day" data-en="24 hours">24시간</button><button type="button" data-range="week" data-en="7 days">7일</button><button type="button" data-range="month" data-en="30 days">30일</button><button type="button" data-range="year" data-en="1 year">1년</button><button type="button" data-range="all" data-en="All">전체</button></div>
     <div id="home" class="sort" hidden><button id="past" type="button" data-en="Cleanup history">정리 기록</button><button id="advise" type="button" data-en="Ask AI">AI에게 물어보기</button></div>
+    <div id="several" class="sort" hidden><button type="button" data-en="Clean up several">여러 개 정리</button></div>
     <div id="sort" class="sort" role="group" aria-label="정렬" data-en-aria-label="Sort by"><button type="button" data-sort="name" data-en="Name">이름순</button><button type="button" data-sort="date" data-en="Newest">최근순</button><button type="button" data-sort="opened" data-en="Least used">오래 안 연 순</button><button type="button" data-sort="size" data-en="Size">용량순</button></div>
   </div>
   <div id="sub" role="group" aria-label="세부 분류" data-en-aria-label="Subcategories" hidden></div>
@@ -447,7 +457,7 @@ function draw() {
   const perfTab = tab === 'perf';
   $('range').hidden = true; $('list').classList.toggle('perf', perfTab);
   if (perfTab) {
-    $('home').hidden = true; $('title').textContent = L('성능', 'Performance'); $('count').textContent = perfData?.on ? L('수집 중', 'Collecting') : ''; $('sort').hidden = true;
+    $('home').hidden = $('several').hidden = true; $('title').textContent = L('성능', 'Performance'); $('count').textContent = perfData?.on ? L('수집 중', 'Collecting') : ''; $('sort').hidden = true;
     return drawPerf();
   }
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', b.dataset.sort === sort);
@@ -459,6 +469,7 @@ function draw() {
   const home = tab === 'all' && !words.length;
   document.querySelector('[data-sort=opened]').hidden = tab !== 'apps';
   $('sort').hidden = home || tab === 'usage'; // 사용량은 언제나 많이 쓴 순서로 보인다.
+  bulk = shown.filter((i) => bulkAction(i)); $('several').hidden = home || bulk.length < 2;
   // 최근순과 용량순은 전체를 한 줄로 비교하는 보기라 묶지 않는다.
   largest = Map.groupBy(shown, (i) => tab === 'usage' ? i.source : '');
   for (const [k, v] of largest) largest.set(k, Math.max(...v.map(weight), 0));
@@ -485,7 +496,7 @@ function draw() {
   const top = words.length ? null : graph(shown);
   if (top) nodes.unshift(top);
   if (home) nodes.unshift(...[advicePart(), checks()].filter(Boolean));
-  $('home').hidden = !home; $('past').hidden = !past.length; $('advise').hidden = !advisers.length; $('advise').disabled = !!advice && !advice.done;
+  $('home').hidden = !home; $('past').hidden = !past.length; $('advise').hidden = !advisers.length; $('advise').disabled = !!waiting;
   $('list').replaceChildren(...(nodes.length ? nodes : [tab === 'usage' && usageState !== 'done' ? el('p', 'empty', L('사용 기록을 읽고 있습니다. 기록이 많으면 수십 초 걸립니다.', 'Reading usage history. This can take a while if there is a lot of it.')) : words.length ? blank('search', L('검색 결과가 없습니다', 'No results'), L('다른 이름이나 경로로 찾아보세요.', 'Try another name or path.')) : blank(tab, L('찾은 항목이 없습니다', 'Nothing found'), L('이 PC에는 이 분류에 해당하는 것이 없습니다.', 'This PC has nothing in this category.'))]));
   // 새로 그려도 읽던 자리와 포커스를 유지한다.
   $('list').scrollTop = scrolled;
@@ -493,8 +504,10 @@ function draw() {
 }
 // ---- AI에게 묻기
 const ADVISERS = { claude: ['Claude Code', 'Anthropic'], codex: ['Codex', 'OpenAI'] };
-let advisers = [], adviser = '', advice = null;
-$('advise').onclick = () => {
+// 목록에 대한 답은 advice에, 성능에 대한 답은 why에 둔다. 한 번에 하나만 묻고, 기다리는 것을 waiting이 가리킨다.
+let advisers = [], adviser = '', advice = null, why = null, waiting = null;
+$('advise').onclick = () => askAdviser();
+function askAdviser(about) {
   if (!advisers.includes(adviser)) adviser = advisers[0];
   const choices = el('div', 'choices'), question = el('textarea'), check = el('label', 'check'), names = el('input'), box = el('div'), all = el('pre', 'tall');
   choices.setAttribute('role', 'radiogroup'); choices.setAttribute('aria-label', L('물어볼 AI', 'AI to ask'));
@@ -504,28 +517,48 @@ $('advise').onclick = () => {
     row.append(input, el('span', '', ADVISERS[id][0]), el('span', 'caption', L(`${ADVISERS[id][1]}으로 보냄`, `Sent to ${ADVISERS[id][1]}`)));
     return row;
   }));
-  question.maxLength = 1000; question.placeholder = L('비워 두면 전체를 점검합니다. 예: 용량 50GB를 비우려면?', 'Leave empty to check everything. Example: How can I free 50 GB?'); question.setAttribute('aria-label', L('질문', 'Question'));
+  question.maxLength = 1000; question.placeholder = about ? L('비워 두면 까닭을 묻습니다. 예: 게임 중에만 느린데 왜 그럴까?', 'Leave empty to ask why. Example: Why is it slow only in games?') : L('비워 두면 전체를 점검합니다. 예: 용량 50GB를 비우려면?', 'Leave empty to check everything. Example: How can I free 50 GB?'); question.setAttribute('aria-label', L('질문', 'Question'));
   names.type = 'checkbox'; check.append(names, el('span', '', L('프로젝트 이름도 보내기', 'Send project names too')));
-  const send = (kind) => window.ipc.postMessage(`advice:${kind}:${JSON.stringify({ tool: adviser, projects: names.checked, question: question.value })}`);
+  const send = (kind) => window.ipc.postMessage(`advice:${kind}:${JSON.stringify({ tool: adviser, projects: names.checked, question: question.value, ...about })}`);
   const fold = foldButton('advice', box, L('보낼 내용 전체', 'Everything that is sent')), toggle = fold.onclick, load = () => { if (!box.hidden) send('preview'); };
   all.id = 'advice-text'; box.append(all); fold.onclick = () => { toggle(); load(); }; names.onchange = question.onchange = load;
-  confirmBox(L('AI에게 물어보기', 'Ask AI'), [el('p', '', L('목록의 이름, 설명, 버전, 용량, 날짜, 사용 횟수를 보냅니다. 파일 경로, 환경변수, PC 이름은 보내지 않습니다. AI는 제안만 하며 쓴 만큼 사용량이 줄어듭니다.', 'Sends the names, descriptions, versions, sizes, dates and use counts in the list. File paths, environment variables and the PC name are not sent. The AI only suggests, and it counts toward your usage.')), choices, question, check, fold, box], L('보내기', 'Send'), false, '');
-  $('ask').querySelectorAll('.actions button')[1].onclick = () => { advice = { tool: adviser }; send('ask'); $('ask').close(); draw(); $('list').scrollTop = 0; };
+  confirmBox(L('AI에게 물어보기', 'Ask AI'), [el('p', '', about ? L('성능 값, 바빴던 프로그램 이름, 그 무렵 바뀐 것을 보냅니다. 파일 경로와 PC 이름은 보내지 않습니다. 쓴 만큼 사용량이 줄어듭니다.', 'Sends performance values, names of busy programs and what changed around that time. File paths and the PC name are not sent. It counts toward your usage.') : L('목록의 이름, 설명, 버전, 용량, 날짜, 앱을 연 날, 사용 횟수를 보냅니다. 파일 경로, 환경변수, PC 이름은 보내지 않습니다. AI는 제안만 하며 쓴 만큼 사용량이 줄어듭니다.', 'Sends the names, descriptions, versions, sizes, dates, last opened dates and use counts in the list. File paths, environment variables and the PC name are not sent. The AI only suggests, and it counts toward your usage.')), choices, question, ...(about ? [] : [check]), fold, box], L('보내기', 'Send'), false, '');
+  $('ask').querySelectorAll('.actions button')[1].onclick = () => {
+    waiting = { tool: adviser, about }; if (about) why = waiting; else advice = waiting;
+    send('ask'); $('ask').close(); if (about) return showWhy();
+    draw(); $('list').scrollTop = 0;
+  };
   load();
-};
+}
 // Rust가 부른다.
 function advicePreview(text) { const box = $('advice-text'); if (box) box.textContent = text; }
 function advised(answer, error) {
-  if (!answer && !advice) return advicePreview(error);
-  advice = { ...advice, ...answer, error, done: true };
-  draw();
+  if (!waiting) return advicePreview(error);
+  Object.assign(waiting, answer, { error, done: true }); waiting = null;
+  showWhy(); draw();
 }
+// 성능 상세의 답. 물은 순간이나 항목을 다시 열면 그대로 보인다.
+function whyPart(about) {
+  const part = el('div'), same = why && JSON.stringify(why.about) === JSON.stringify(about), name = same && ADVISERS[why.tool][0];
+  part.id = 'why'; part.about = about;
+  if (!same || why.done) {
+    const b = el('button', 'action', same ? L('다시 묻기', 'Ask again') : L('AI에게 까닭 묻기', 'Ask AI why'));
+    b.type = 'button'; b.disabled = !!waiting; b.onclick = () => askAdviser(about);
+    if (advisers.length) { const box = el('div', 'actions'); box.append(b); part.append(box); }
+  }
+  if (same) part.prepend(el('h3', '', L(`${name}의 답`, `Answer from ${name}`)), ...(!why.done ? [el('p', 'caption near', L('기록을 살펴보고 있습니다. 몇 분 걸릴 수 있습니다.', 'Looking at the records. This can take a few minutes.'))] : why.error ? [el('p', 'near', why.error)]
+    : [el('p', 'near', why.summary), el('p', 'caption near', L(`추측이므로 틀릴 수 있습니다. 입력 ${count(why.input)}, 출력 ${count(why.output)} 토큰을 썼습니다.`, `This is a guess and can be wrong. Used ${count(why.input)} input and ${count(why.output)} output tokens.`))]));
+  return part;
+}
+function showWhy() { const old = $('why'); if (old) old.replaceWith(whyPart(old.about)); }
 function advicePart() {
   if (!advice) return null;
   const part = el('section'), name = ADVISERS[advice.tool][0];
   part.id = 'advice'; part.append(el('h2', '', L(`${name}의 제안`, `Suggestions from ${name}`)));
   if (!advice.done) { part.append(el('p', 'caption', L('목록을 살펴보고 있습니다. 몇 분 걸릴 수 있습니다.', 'Looking at the list. This can take a few minutes.'))); return part; }
   if (advice.error) { part.append(el('p', '', advice.error)); return part; }
+  const some = advice.suggestions.filter((s) => s.action).map((s) => all.find((x) => key(x) === key(s))).filter((i) => i && bulkAction(i)), several = el('button', 'action more', L('여러 개 정리', 'Clean up several'));
+  several.type = 'button'; several.onclick = () => askSeveral(some);
   part.append(el('p', '', advice.summary), ...advice.suggestions.flatMap((s) => {
     // 이미 치운 항목은 다시 읽은 목록에 없다.
     const i = all.find((x) => key(x) === key(s));
@@ -535,7 +568,7 @@ function advicePart() {
     text.append(el('div', 'name clip', i.name), el('div', 'caption', s.reason)); b.append(appIcon(i), text, el('span', 'caption', bytes(i.size))); line.append(b);
     if (action) { const go = el('button', 'action', action.label); go.type = 'button'; go.onclick = () => ask(i, action); line.append(go); }
     return [line];
-  }), el('p', 'caption', L(`AI의 판단은 틀릴 수 있으니 지우기 전에 확인해 주세요. 입력 ${count(advice.input)}, 출력 ${count(advice.output)} 토큰을 썼습니다.`, `AI can be wrong, so check before removing anything. Used ${count(advice.input)} input and ${count(advice.output)} output tokens.`)));
+  }), ...(some.length > 1 ? [several] : []), el('p', 'caption', L(`AI의 판단은 틀릴 수 있으니 지우기 전에 확인해 주세요. 입력 ${count(advice.input)}, 출력 ${count(advice.output)} 토큰을 썼습니다.`, `AI can be wrong, so check before removing anything. Used ${count(advice.input)} input and ${count(advice.output)} output tokens.`)));
   return part;
 }
 // 손볼 만한 것이 있을 때만 전체 화면 맨 위에 보인다. 누르면 그 분류로 간다.
@@ -546,9 +579,11 @@ function checks() {
   // 훅과 MCP 서버는 사용 횟수에 잡히지 않으므로 스킬만 든 플러그인에서만 말할 수 있다.
   const idle = all.filter((i) => i.section === 'plugins' && !i.off && i.tokens && !i.hooks && inside(i).length && inside(i).every((x) => x.usage && !x.usage.count));
   const old = all.filter((i) => i.section === 'apps' && i.opened && !i.running && Date.now() - i.opened > 90 * 864e5 && i.actions.length).sort((a, b) => a.opened - b.opened);
+  const left = past.filter((d) => d.left.length && Date.now() - d.at < 7 * 864e5);
   const rows = [['perf', 'perf', L('평소보다 나빠진 성능', 'Performance worse than usual'), bad], ['perf', 'perf', L('최근 7일의 특이점', 'Unusual moments in the last 7 days'), moments, ''],
     ['startup', 'startup', L('파일이 없는 자동 실행', 'Startup entries with a missing file'), gone], ['skills', 'plugins', L('스킬을 쓴 기록이 없는 플러그인', 'Plugins with no recorded skill use'), idle],
-    ['apps', 'apps', L('90일 넘게 열지 않은 앱', 'Apps not opened for over 90 days'), old, names(old), () => { sort = 'opened'; openTab('apps'); }]].filter((r) => r[3].length);
+    ['apps', 'apps', L('90일 넘게 열지 않은 앱', 'Apps not opened for over 90 days'), old, names(old), () => { sort = 'opened'; openTab('apps'); }],
+    ['projects', '', L('지운 앱의 남은 폴더', 'Folders left by removed apps'), left, names(left), () => showPast()]].filter((r) => r[3].length);
   if (!rows.length) return null;
   const part = el('section');
   part.append(el('h2', '', L('확인할 것', 'Worth a look')), ...rows.map(([picture, id, title, list, detail = names(list), go]) => {
@@ -571,9 +606,29 @@ function summary(items) {
     return part;
   };
   const board = el('div', 'board');
-  if (recent.length) board.append(box(L('최근 바뀐 항목', 'Recently changed'), recent, (i) => i.date));
+  const news = changePart();
+  if (news) board.append(news); else if (recent.length) board.append(box(L('최근 바뀐 항목', 'Recently changed'), recent, (i) => i.date));
   if (spare.length) { const sum = bytes(spare.reduce((n, i) => n + i.size, 0)); board.append(box(L(`다시 만들 수 있는 폴더 ${sum}`, `Folders that can be rebuilt, ${sum}`), spare.slice(0, 5), (i) => bytes(i.size))); }
   return board.children.length ? [board] : [];
+}
+// 7일 전과 견주어 바뀐 것. 아직 견줄 목록이 없거나 바뀐 것이 없으면 최근 바뀐 항목을 대신 보인다.
+let changes = null;
+function changed(data) { changes = data; draw(); }
+function changePart() {
+  if (!changes) return null;
+  const signed = (n) => `${n < 0 ? '-' : '+'}${bytes(Math.abs(n))}`, find = (c) => all.find((i) => i.section === c.section && i.name === c.name);
+  const list = [...changes.added.map((c) => [c, L('새로 생김', 'New')]), ...changes.gone.map((c) => [c, L('사라짐', 'Gone')]), ...changes.resized.map((c) => [c, signed(c.size)])];
+  if (!list.length) return null;
+  const part = el('section'), some = 5, more = list.length > some && !perfOpened.has('changes');
+  const make = ([c, text]) => {
+    const i = find(c), r = i ? row(i) : line(c.name, sections.find((s) => s.id === c.section)?.label ?? '', '', '');
+    if (!i) { r.classList.add('with-icon'); r.prepend(appIcon({ section: c.section })); r.lastChild.textContent = text; } else r.querySelector('time').textContent = text;
+    return r;
+  };
+  const title = L(`${day(changes.since)} 이후 바뀐 것`, `Changes since ${day(changes.since)}`);
+  part.append(el('h2', '', Math.abs(changes.total) < 2 ** 20 ? title : `${title}, ${signed(changes.total)}`), ...(more ? list.slice(0, some) : list).map(make));
+  if (more) { const b = el('button', 'action more', L(`${list.length}개 모두 보기`, `Show all ${list.length}`)); b.type = 'button'; b.onclick = () => { perfOpened.add('changes'); draw(); }; part.append(b); }
+  return part;
 }
 // ---- 목록 위의 그래프
 // 가로 막대는 [이름, 값, 보일 글자, 눌렀을 때 할 일]의 목록으로 그린다. 견줄 것이 둘보다 적으면 그리지 않는다.
@@ -814,7 +869,8 @@ function confirmBox(heading, body, label, danger, message) {
   cancel.type = go.type = 'button';
   cancel.onclick = () => $('ask').close();
   go.onclick = () => {
-    running = true; cancel.disabled = go.disabled = true; go.textContent = L('처리하는 중', 'Working');
+    running = true; for (const n of $('ask').querySelectorAll('input')) n.disabled = true;
+    cancel.disabled = go.disabled = true; go.textContent = L('처리하는 중', 'Working');
     window.ipc.postMessage(typeof message === 'function' ? message() : message);
   };
   buttons.append(cancel, go);
@@ -822,6 +878,32 @@ function confirmBox(heading, body, label, danger, message) {
   if (!$('ask').open) $('ask').showModal();
   cancel.focus();
 }
+// ---- 한꺼번에 정리
+// 앱의 제거 프로그램은 저마다 창을 띄우므로 하나씩만 연다. Rust도 여럿이면 거절한다.
+let bulk = [];
+const bulkAction = (i) => i.section === 'startup' ? i.actions.find((a) => a.label === OFF) : i.actions.find((a) => a.kind !== 'uninstall' && a.label !== ON && a.label !== OFF);
+function askSeveral(items) {
+  const box = el('div', 'choices several'), picked = new Map();
+  const what = (i, a) => {
+    if (i.section === 'plugins') { const n = (id) => inside(i).filter((x) => x.section === id).length; return [L('제거', 'Remove'), n('skills') && L(`스킬 ${n('skills')}개`, plural(n('skills'), 'skill')), n('mcp') && L(`MCP 서버 ${n('mcp')}개`, plural(n('mcp'), 'MCP server')), i.hooks ? L('훅', 'hooks') : !i.tokens && L('다른 기능은 확인하지 못함', 'other features not checked')].filter(Boolean).join(', '); }
+    if (i.section === 'startup') return [a.label, i.source, i.version].filter(Boolean).join(', ');
+    return a.kind === 'trash' ? L(`휴지통으로: ${a.path}`, `To the Recycle Bin: ${a.path}`) : a.kind === 'unlink' ? L(`연결만 해제: ${a.paths.join(', ')}`, `Unlink only: ${a.paths.join(', ')}`) : [a.program, ...a.args].join(' ');
+  };
+  box.append(...items.toSorted((a, b) => (b.size ?? 0) - (a.size ?? 0)).map((i) => {
+    const line = el('label'), input = el('input'), text = el('span'), action = bulkAction(i);
+    input.type = 'checkbox'; input.onchange = () => { input.checked ? picked.set(action.id, i) : picked.delete(action.id); count(); };
+    text.append(el('div', 'name', i.name), el('div', 'caption', what(i, action))); line.append(input, text, el('span', 'caption', bytes(i.size)));
+    return line;
+  }));
+  confirmBox(L('여러 개 정리', 'Clean up several'), [el('p', '', tab === 'startup' ? L('고른 항목이 자동으로 실행되지 않게 합니다. 언제든 다시 켤 수 있습니다.', 'Stops the items you pick from starting on their own. You can turn them on again at any time.') : L('고른 항목만 정리합니다. 폴더는 휴지통에서 되돌릴 수 있고, 명령으로 제거한 것은 다시 설치해야 합니다.', 'Cleans up only what you pick. Folders can be put back from the Recycle Bin. Anything removed by a command has to be reinstalled.')), box], '', tab !== 'startup', () => `act:${[...picked.keys()].join()}`);
+  const go = $('ask').querySelectorAll('.actions button')[1];
+  function count() {
+    const size = [...picked.values()].reduce((n, i) => n + (i.size ?? 0), 0);
+    go.disabled = !picked.size; go.textContent = !picked.size ? L('정리', 'Clean up') : [L(`${picked.size}개 정리`, `Clean up ${picked.size}`), size ? bytes(size) : ''].filter(Boolean).join(', ');
+  }
+  opening = null; count();
+}
+$('several').firstElementChild.onclick = () => askSeveral(bulk);
 // ---- 정리 기록
 let past = [];
 const DONE = { trash: L('휴지통으로 옮김', 'Moved to the Recycle Bin'), unlink: L('연결 해제', 'Unlinked'), remove: L('제거', 'Removed'), uninstall: L('제거 프로그램을 엶', 'Opened the uninstaller'), uninstalled: L('제거됨', 'Uninstalled'), off: L('끔', 'Turned off'), on: L('켬', 'Turned on') };
@@ -838,7 +920,13 @@ function showPast(message) {
     const item = d.what === 'off' && all.find((i) => i.section === d.section && i.name === d.name && i.path === d.path), on = item && item.actions.find((a) => a.label === ON);
     if (d.restorable) undo(L('되돌리기', 'Put back'), () => { running = true; showPast(); window.ipc.postMessage(`undo:${d.at}`); });
     else if (on) undo(ON, () => ask(item, on));
-    return line;
+    const holder = el('div', 'done'); holder.append(line);
+    if (d.left.length) holder.append(el('p', 'caption', L('이름이 같은 폴더가 남아 있습니다. 안을 확인하고 필요 없으면 직접 지우세요.', 'Folders with the same name are still there. Check inside, and delete them yourself if you do not need them.')), ...d.left.map((path, n) => {
+      const left = el('div', 'advice'), open = el('button', 'action', L('폴더 열기', 'Open folder'));
+      open.type = 'button'; open.onclick = () => window.ipc.postMessage(`left:${d.at}:${n}`); left.append(el('span', 'caption path', path), open);
+      return left;
+    }));
+    return holder;
   }));
   close.type = 'button'; close.disabled = running; close.onclick = () => $('ask').close(); buttons.append(close);
   const scrolled = $('ask').scrollTop;
@@ -989,7 +1077,7 @@ function perfMoment(at, data) {
   if (data?.near.length) body.push(el('h3', '', L('사흘 안에 바뀐 것', 'Changes in the 3 days before')), ...data.near.map(nearLine));
   body.push(el('p', 'caption near', body.length ? L('세로 점선은 시작과 끝입니다. 바빴던 프로그램과 바뀐 것이 원인이라는 뜻은 아닙니다.', 'Dashed lines mark the start and end. Busy programs and changes are not necessarily the cause.') : L('아직 기록이 없습니다. 1분 뒤에 다시 열어 보세요.', 'No records yet. Open it again in a minute.')));
   $('detail').querySelector('.text').nextElementSibling.remove();
-  $('detail').append(...body);
+  $('detail').append(...body, ...(data ? [whyPart({ moment: at })] : []));
 }
 function perfTop() {
   const top = el('div', 'top'), close = el('button', 'icon');
@@ -1104,7 +1192,7 @@ function showMetric(m) {
   const table = el('table'), body = el('tbody');
   table.append(el('caption', 'caption', id === 'day' ? L('최근 값 (10분 단위)', 'Latest values (every 10 minutes)') : id === 'week' ? L('최근 값 (1시간 단위)', 'Latest values (hourly)') : L('최근 값', 'Latest values')), body);
   for (const p of points.slice(-14).reverse()) { const r = el('tr'), h = el('th', '', pointName(p[0], hourly)); h.scope = 'row'; r.append(h, el('td', '', amount(m, p[1]))); body.append(r); }
-  const near = m.state === 'bad' ? [el('h3', '', L('나빠질 무렵 바뀐 것', 'Changes around the time it got worse')), ...(m.near.length ? m.near.map(nearLine) : [el('p', 'caption near', L('기록된 변경이 없습니다.', 'No recorded changes.'))])] : [];
+  const near = m.state === 'bad' ? [el('h3', '', L('나빠질 무렵 바뀐 것', 'Changes around the time it got worse')), ...(m.near.length ? m.near.map(nearLine) : [el('p', 'caption near', L('기록된 변경이 없습니다.', 'No recorded changes.'))]), whyPart({ metric: m.id })] : [];
   $('detail').hidden = false;
   $('detail').replaceChildren(perfTop(), el('h2', '', m.label), el('p', 'text', m.about), chart(m, 96, (t) => { say.textContent = t ?? rest; }, hourly ? [] : changes.map((e) => e.day), m.fine ? askHours : null), say,
     ...(!hourly && changes.length ? [el('p', 'caption', L('세로 점선은 업데이트나 설치처럼 무언가 바뀐 날입니다.', 'Dashed lines mark days when something changed, such as an update or install.'))] : []), facts, ...near, ...(m.fine ? [dayHours(m)] : []), table);
@@ -1190,7 +1278,7 @@ function crashed() {
   const text = L('처리하는 중에 오류가 났습니다. 다시 읽어 주세요. 자세한 내용은 %LOCALAPPDATA%\\Knoll\\knoll.log에 있습니다.', 'Something went wrong. Please refresh. See %LOCALAPPDATA%\\Knoll\\knoll.log for details.');
   $('refresh').disabled = false; $('when').textContent = L('오류가 났습니다', 'Something went wrong');
   if (usageState === 'reading') usageState = '';
-  if (advice && !advice.done) advice = { ...advice, error: text, done: true };
+  if (waiting) advised(null, text);
   if (perfData?.measuring) { perfData.measuring = false; perfError = text; }
   if (running && $('ask').querySelector('.past')) return undone(text);
   if (running) return done(text);

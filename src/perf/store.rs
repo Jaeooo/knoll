@@ -700,7 +700,8 @@ impl Store {
             .query_map([from, to], |r| Ok(json!({ "name": r.get::<_, String>(0)?, "cpu": r.get::<_, f64>(1)?, "memory": r.get::<_, i64>(2)?, "io": r.get::<_, i64>(3)? })))?
             .collect::<Result<_>>()?;
         let near = self.events(&format!("kind IN ({CHANGES}) AND at BETWEEN ?1-3*86400 AND ?1+86400"), [at])?;
-        Ok(json!({ "from": from, "to": to, "metrics": metrics, "programs": programs, "near": near }))
+        let day: i64 = self.0.query_row("SELECT cast(julianday(date(?1,'unixepoch','localtime'))+0.5 AS INTEGER)", [at], |r| r.get(0))?;
+        Ok(json!({ "day": day, "from": from, "to": to, "metrics": metrics, "programs": programs, "near": near }))
     }
 
     /// 성능 화면에 보낼 모든 것
