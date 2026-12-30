@@ -6,7 +6,7 @@ Please do not describe a vulnerability in a public issue. Report it on GitHub un
 
 ## What Knoll protects
 
-- The Knoll window and the collector run with normal rights only. Administrator rights are used once, when you press `Turn on SSD and boot records` and approve the Windows prompt.
+- The Knoll window and the collector run with normal rights only. Administrator rights are used once, when you press `Turn on SSD and boot records` and approve the Windows prompt. An uninstaller opened from an app's details is a separate program that may ask for administrator rights itself; Knoll runs the command that the app registered in Windows.
 - The scheduled task that runs as SYSTEM runs a single script in `C:\Program Files\Knoll` and writes results only to that folder. It does not read files that normal rights can change.
 - The interface shows only what is built into the executable and does not navigate to outside addresses. It sends only action numbers and fixed names; Rust decides paths and commands.
 - DLLs used by Knoll and Windows commands such as `reg` and `powershell` are loaded only from System32. Files of the same name placed next to the executable are not used. WebView2 uses the DLLs in its own install folder.

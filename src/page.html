@@ -122,6 +122,11 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 var(--s4); }
 .board .row { grid-template-columns: 24px minmax(0, 1fr) auto; }
 .board .row .meta { display: none; }
+.hint { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 0 var(--s3); margin-bottom: 2px; align-items: center; width: 100%; min-height: 48px; padding: 6px var(--s2); text-align: left; }
+.hint:hover { background: var(--hover); }
+.hint > svg { justify-self: center; }
+.hint .name { font-weight: 500; }
+section:has(> .hint) { margin-bottom: var(--s4); }
 .day-hours { margin-top: var(--s4); }
 .day-hours label { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .day-hours input { height: 28px; padding: 0 var(--s2); border: 1px solid var(--control-line); border-radius: var(--r-control); color: var(--ink); }
@@ -456,10 +461,32 @@ function draw() {
   // 검색 중에는 찾은 항목이 바로 보이게 그래프를 접는다.
   const top = words.length ? null : graph(shown);
   if (top) nodes.unshift(top);
+  const look = home && checks();
+  if (look) nodes.unshift(look);
   $('list').replaceChildren(...(nodes.length ? nodes : [tab === 'usage' && usageState !== 'done' ? el('p', 'empty', L('사용 기록을 읽고 있습니다. 기록이 많으면 수십 초 걸립니다.', 'Reading usage history. This can take a while if there is a lot of it.')) : words.length ? blank('search', L('검색 결과가 없습니다', 'No results'), L('다른 이름이나 경로로 찾아보세요.', 'Try another name or path.')) : blank(tab, L('찾은 항목이 없습니다', 'Nothing found'), L('이 PC에는 이 분류에 해당하는 것이 없습니다.', 'This PC has nothing in this category.'))]));
   // 새로 그려도 읽던 자리와 포커스를 유지한다.
   $('list').scrollTop = scrolled;
   if (focused) [...document.querySelectorAll(`.${kind}`)].find((r) => key(r.item) === key(focused))?.focus({ preventScroll: true });
+}
+// 손볼 만한 것이 있을 때만 전체 화면 맨 위에 보인다. 누르면 그 분류로 간다.
+function checks() {
+  const names = (list) => list.map((i) => i.label && !i.section ? i.label : i.name).join(', '), week = Date.now() / 1000 - 7 * 86400;
+  const bad = perfData?.metrics?.filter((m) => m.state === 'bad') ?? [], moments = perfData?.moments?.filter((m) => m.kind !== 'mark' && m.at > week) ?? [];
+  const gone = all.filter((i) => i.section === 'startup' && i.missing && !i.off);
+  // 훅과 MCP 서버는 사용 횟수에 잡히지 않으므로 스킬만 든 플러그인에서만 말할 수 있다.
+  const idle = all.filter((i) => i.section === 'plugins' && !i.off && i.tokens && !i.hooks && inside(i).length && inside(i).every((x) => x.usage && !x.usage.count));
+  const rows = [['perf', 'perf', L('평소보다 나빠진 성능', 'Performance worse than usual'), bad], ['perf', 'perf', L('최근 7일의 특이점', 'Unusual moments in the last 7 days'), moments, ''],
+    ['startup', 'startup', L('파일이 없는 자동 실행', 'Startup entries with a missing file'), gone], ['skills', 'plugins', L('스킬을 쓴 기록이 없는 플러그인', 'Plugins with no recorded skill use'), idle]].filter((r) => r[3].length);
+  if (!rows.length) return null;
+  const part = el('section');
+  part.append(el('h2', '', L('확인할 것', 'Worth a look')), ...rows.map(([picture, id, title, list, detail = names(list)]) => {
+    const b = el('button', 'hint'), text = el('span');
+    b.type = 'button'; b.onclick = () => { openTab(id); if (list.length === 1 && list[0].section) show(list[0]); };
+    text.append(el('div', 'name clip', title), ...(detail ? [el('div', 'caption clip', detail)] : []));
+    b.append(icon(picture), text, el('span', 'caption', L(`${list.length}개`, String(list.length))));
+    return b;
+  }));
+  return part;
 }
 // 전체 화면의 그림 아래에 두는 두 묶음. 무엇이 새로 들어왔고 무엇을 치울 수 있는지 보인다.
 function summary(items) {
@@ -662,7 +689,7 @@ function show(i) {
   if (i.actions.length) {
     const box = el('div', 'actions');
     box.append(...i.actions.map((a) => {
-      const b = el('button', `action${a.kind === 'run' && a.label !== REMOVE ? '' : ' danger'}`, a.label);
+      const b = el('button', `action${['run', 'uninstall'].includes(a.kind) && a.label !== REMOVE ? '' : ' danger'}`, a.label);
       b.type = 'button'; b.onclick = () => ask(i, a);
       return b;
     }));
@@ -676,8 +703,14 @@ let running = false;
 function ask(i, action) {
   const plugin = i.section === 'plugins', removing = action.label === REMOVE, body = [];
   const p = (t) => body.push(el('p', '', t)), pre = (t) => body.push(el('pre', '', t));
-  if (action.kind === 'trash') {
-    p(i.source === CACHE ? L('도구가 내려받아 둔 파일을 휴지통으로 옮깁니다. 필요한 파일은 다음에 설치할 때 다시 내려받습니다. 도구가 실행 중이면 옮기지 못할 수 있습니다.', 'Moves files the tool has downloaded to the Recycle Bin. It downloads what it needs again on the next install. This may fail while the tool is running.') : i.section === 'dev' ? L('폴더를 휴지통으로 옮깁니다. 프로젝트에서 다시 설치하거나 빌드하면 새로 만들어집니다. 직접 고친 파일이 있으면 함께 옮겨집니다.', 'Moves the folder to the Recycle Bin. Installing or building the project again recreates it. Any files you edited inside it are moved too.') : L('스킬 폴더를 휴지통으로 옮깁니다. 필요하면 휴지통에서 되돌릴 수 있습니다.', 'Moves the skill folder to the Recycle Bin. You can restore it from there.'));
+  opening = action.kind === 'uninstall' ? { key: key(i), until: Date.now() + 1800000 } : null;
+  if (action.kind === 'uninstall') {
+    if (removing) {
+      p(L('이 앱의 제거 프로그램을 엽니다. 더 묻지 않고 바로 지우는 앱도 있으니 남길 파일은 먼저 옮겨 두세요. 다시 쓰려면 새로 설치해야 합니다.', 'Opens the uninstaller of this app. Some uninstallers remove the app at once without asking, so move any files you want to keep first. To use the app again, you have to reinstall it.'));
+      pre(action.path);
+    } else p(L('Windows 설정의 설치된 앱 목록을 엽니다. 거기서 이 앱을 찾아 제거해 주세요.', 'Opens the list of installed apps in Windows Settings. Find this app there and uninstall it.'));
+  } else if (action.kind === 'trash') {
+    p(i.section === 'apps' ? L('앱을 휴지통으로 옮깁니다. 앱이 따로 저장한 설정과 데이터는 남습니다. 실행 중이면 먼저 종료해 주세요.', 'Moves the app to the Recycle Bin. Settings and data the app saved elsewhere are kept. Quit the app first if it is running.') : i.source === CACHE ? L('도구가 내려받아 둔 파일을 휴지통으로 옮깁니다. 필요한 파일은 다음에 설치할 때 다시 내려받습니다. 도구가 실행 중이면 옮기지 못할 수 있습니다.', 'Moves files the tool has downloaded to the Recycle Bin. It downloads what it needs again on the next install. This may fail while the tool is running.') : i.section === 'dev' ? L('폴더를 휴지통으로 옮깁니다. 프로젝트에서 다시 설치하거나 빌드하면 새로 만들어집니다. 직접 고친 파일이 있으면 함께 옮겨집니다.', 'Moves the folder to the Recycle Bin. Installing or building the project again recreates it. Any files you edited inside it are moved too.') : L('스킬 폴더를 휴지통으로 옮깁니다. 필요하면 휴지통에서 되돌릴 수 있습니다.', 'Moves the skill folder to the Recycle Bin. You can restore it from there.'));
     if (i.size) p(L(`${bytes(i.size)}를 차지합니다. 디스크 공간은 휴지통을 비워야 늘어납니다.`, `It takes up ${bytes(i.size)}. Disk space is freed only after you empty the Recycle Bin.`));
     pre(action.path);
   } else if (action.kind === 'unlink') {
@@ -697,7 +730,7 @@ function ask(i, action) {
     else p(L('아래 명령으로 제거합니다. 다시 쓰려면 새로 설치해야 합니다.', 'Removes it with the command below. To use it again, you have to reinstall it.'));
     pre([action.program, ...action.args].join(' '));
   }
-  confirmBox(L(`${i.name} ${action.label}`, `${action.label} ${i.name}`), body, action.label, removing || action.kind !== 'run', `act:${action.id}`);
+  confirmBox(L(`${i.name} ${action.label}`, `${action.label} ${i.name}`), body, action.label, removing || !['run', 'uninstall'].includes(action.kind), `act:${action.id}`);
 }
 function confirmBox(heading, body, label, danger, message) {
   const title = el('h2', '', heading), error = el('p', 'error'), buttons = el('div', 'actions');
@@ -714,11 +747,19 @@ function confirmBox(heading, body, label, danger, message) {
   $('ask').showModal();
   cancel.focus();
 }
+// 제거 프로그램은 Knoll 밖에서 끝나므로, 앱이 목록에서 사라질 때까지 창으로 돌아올 때마다 다시 읽는다.
+let opening = null, leaving = null;
+function recheck() {
+  if (!leaving || running || $('ask').open) return;
+  if (Date.now() > leaving.until || !all.some((i) => key(i) === leaving.key)) { leaving = null; return; }
+  if ($('refresh').disabled) setTimeout(recheck, 1000); else scan();
+}
+addEventListener('focus', recheck);
 $('ask').oncancel = (e) => { if (running) e.preventDefault(); };
 // Rust가 동작을 마치면 호출한다.
 function done(error) {
   running = false;
-  if (!error) { $('ask').close(); return scan(); }
+  if (!error) { leaving = opening; $('ask').close(); return scan(); }
   const [cancel, go] = $('ask').querySelectorAll('.actions button'), box = $('ask').querySelector('.error');
   // 번호는 한 번만 쓸 수 있으므로 다시 하려면 목록부터 새로 읽는다.
   go.hidden = true; cancel.disabled = false; cancel.textContent = L('닫기', 'Close'); cancel.onclick = () => { $('ask').close(); scan(); };

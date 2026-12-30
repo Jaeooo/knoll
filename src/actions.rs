@@ -23,6 +23,13 @@ pub enum Kind {
     Unlink { paths: Vec<PathBuf> },
     /// 설치한 도구의 명령을 실행한다.
     Run { program: &'static str, args: Vec<String> },
+    /// 앱이 등록해 둔 제거 프로그램이나 Windows 설정을 연다. 인수에는 비밀이 있을 수 있어 화면에 보내지 않는다.
+    #[cfg(windows)]
+    Uninstall {
+        path: String,
+        #[serde(skip)]
+        args: String,
+    },
 }
 
 impl Action {
@@ -74,6 +81,8 @@ impl Action {
                 }
                 Ok(())
             }
+            #[cfg(windows)]
+            Kind::Uninstall { path, args } => crate::native::open(path, args),
             Kind::Run { program, args } => {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 // Windows 명령의 오류는 UTF-8이 아니라 글자가 깨진다.

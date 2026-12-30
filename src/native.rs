@@ -1,4 +1,5 @@
 //! 설치된 앱, 자동 실행, 포트, 환경변수를 Windows API로 읽는다. 해석은 collect와 system이 한다.
+use crate::lang::{tr, trf};
 use crate::perf::sample::each_process;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -77,6 +78,7 @@ pub fn apps() -> Value {
                 "path": app_folder(&text("InstallLocation"), &text("UninstallString"), &icon),
                 "version": text("DisplayVersion"), "detail": text("Publisher"), "date": text("InstallDate"),
                 "size": key.get_u32("EstimatedSize").unwrap_or(0) as u64 * 1024,
+                "uninstall": uninstaller(&text("UninstallString")).filter(|_| key.get_u32("NoRemove").unwrap_or(0) != 1),
                 "appId": app_id(&name), "icon": icon, "name": name,
             }));
         }
@@ -483,6 +485,45 @@ fn exe_in(command: &str) -> String {
     end.map_or(String::new(), |end| command[..end].into())
 }
 
+/// 앱이 등록한 제거 명령을 (프로그램, 인수)로 나눈다. 프로그램이 이 PC의 드라이브에 없으면 None이다.
+fn uninstaller(command: &str) -> Option<(String, String)> {
+    let command = expand(command);
+    let command = command.trim();
+    let program = exe_in(command);
+    // 이름만 적힌 msiexec은 System32의 것으로 정하고, 고치기(/I)로 등록된 것도 제거로 연다.
+    if Path::new(&program).file_name().is_some_and(|n| n.eq_ignore_ascii_case("msiexec.exe")) {
+        let id = command.get(command.find('{')?..)?.get(..38)?;
+        let valid = id.ends_with('}') && id[1..37].chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+        return valid.then(|| (crate::collect::system32("msiexec.exe").display().to_string(), format!("/X{id}")));
+    }
+    let args = command.trim_start_matches('"').strip_prefix(&program)?.trim_start_matches('"').trim();
+    (program.get(1..3) == Some(r":\") && Path::new(&program).is_file()).then(|| (program.clone(), args.into()))
+}
+
+/// 탐색기에서 두 번 누른 것처럼 연다. 관리자 권한이 필요한 프로그램이면 Windows가 승인 창을 띄운다.
+pub fn open(path: &str, args: &str) -> std::result::Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let _com = Com::new();
+    let (file, args, folder) = (HSTRING::from(path), HSTRING::from(args), Path::new(path).parent().map(|p| HSTRING::from(p.as_os_str())).unwrap_or_default());
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        lpDirectory: PCWSTR(folder.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: 구조체와 세 문자열은 호출이 끝날 때까지 살아 있다.
+    unsafe { ShellExecuteExW(&mut info) }.map_err(|e| {
+        if e.code() == windows::Win32::Foundation::ERROR_CANCELLED.to_hresult() {
+            tr("승인하지 않아 열지 않았습니다.", "It was not opened because you did not approve it.").into()
+        } else {
+            trf!("열지 못했습니다. ({})", "Could not open it. ({})", e.message())
+        }
+    })
+}
+
 /// 개발 서버를 알아보게 스크립트 경로만 남긴다. 다른 인수에는 비밀이 있을 수 있다.
 fn script_in(command: &str) -> String {
     let (mut quoted, mut words, mut word) = (false, vec![], String::new());
@@ -588,6 +629,20 @@ fn wide(text: &[u16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uninstall_commands_are_split_and_checked() {
+        let here = env::current_exe().unwrap().display().to_string();
+        assert_eq!(uninstaller(&format!(r#""{here}" /uninstall  /a "b c""#)), Some((here.clone(), r#"/uninstall  /a "b c""#.into())));
+        assert_eq!(uninstaller(&format!("{here} -us")), Some((here.clone(), "-us".into())));
+        assert_eq!(uninstaller(&here), Some((here.clone(), String::new())));
+        let id = "{01234567-89AB-cdef-0123-456789ABCDEF}";
+        let (program, args) = uninstaller(&format!("MsiExec.exe /I{id}")).unwrap();
+        assert!(Path::new(&program).is_file() && args == format!("/X{id}"));
+        for broken in ["", "MsiExec.exe /I{x}", "MsiExec.exe /I", "powershell.exe -File x.ps1", r"C:\없는 폴더\x.exe /S", r"\\knoll.invalid\a\x.exe", &format!("{here}.gone.exe")] {
+            assert_eq!(uninstaller(broken), None, "{broken}");
+        }
+    }
 
     #[test]
     fn commands_lose_their_arguments() {

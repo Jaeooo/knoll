@@ -28,9 +28,13 @@ Press a button in an item's details and confirm to run it.
 | Skills you added | The folder goes to the Recycle Bin. For a linked skill, only the link is deleted. |
 | npm, pnpm, bun, uv, pipx, cargo, Homebrew and Scoop packages, VS Code extensions | The uninstall command of that tool runs. |
 | Virtual environments, node_modules, Rust target folders, dev tool caches | The folder goes to the Recycle Bin. |
+| Desktop apps | The app's own uninstaller opens, as registered in Windows. Some uninstallers remove the app without asking again. |
+| Store apps, and apps without a usable uninstaller | The installed apps page of Windows Settings opens. |
 | Startup programs and scheduled tasks of your account | Turned on or off; the entry itself stays. Startup programs use the same setting as Task Manager. |
 
-Apps, WSL distributions, runtimes, projects, services, open ports and environment variables are view only. So are startup programs that apply to all users, scheduled tasks created with administrator rights, and Store app startup; their details say where to change them. Use counts come from the skill history that Claude Code keeps on this PC. They do not include hooks, MCP servers or anything used in Codex.
+WSL distributions, runtimes, projects, services, open ports and environment variables are view only. So are startup programs that apply to all users, scheduled tasks created with administrator rights, and Store app startup; their details say where to change them. Use counts come from the skill history that Claude Code keeps on this PC. They do not include hooks, MCP servers or anything used in Codex.
+
+The first screen starts with "Worth a look" when there is something to act on: performance that got worse, unusual moments of the last 7 days, startup entries whose file is missing, and plugins whose skills were never used. Plugins with hooks or MCP servers are left out, because their use is not counted.
 
 ## System items
 

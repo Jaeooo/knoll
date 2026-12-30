@@ -308,6 +308,15 @@ pub fn powershell_within(limit: Duration, script: &str) -> Result<Value, String>
     serde_json::from_str(&output).map_err(|e| e.to_string())
 }
 
+/// 앱이 등록한 제거 프로그램을 열고, 그럴 수 없는 앱과 Store 앱은 Windows 설정을 연다.
+#[cfg(windows)]
+fn uninstall(command: &Value) -> Action {
+    match (command[0].as_str(), command[1].as_str()) {
+        (Some(path), Some(args)) => Action::new(tr("제거", "Remove"), Kind::Uninstall { path: path.into(), args: args.into() }),
+        _ => Action::new(tr("설정에서 제거", "Remove in Settings"), Kind::Uninstall { path: "ms-settings:appsfeatures".into(), args: String::new() }),
+    }
+}
+
 #[cfg(windows)]
 fn apps() -> Result<Found, String> {
     let found = crate::native::apps();
@@ -330,6 +339,7 @@ fn apps() -> Result<Found, String> {
                     source: source.into(),
                     date: install_date(text("date")).into(),
                     size: app["size"].as_u64().filter(|s| *s > 0),
+                    actions: vec![uninstall(&app["uninstall"])],
                     ..Default::default()
                 });
             }
@@ -377,6 +387,7 @@ fn mac_apps(found: &Value, own: &Path) -> Vec<Item> {
             version: string(&app["version"]),
             source: tr("Mac 앱", "Mac app").into(),
             date: app["lastModified"].clone(),
+            actions: vec![Action::new(tr("제거", "Remove"), Kind::Trash { path: PathBuf::from(&path) })],
             path,
             ..Default::default()
         })
