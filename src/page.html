@@ -51,10 +51,11 @@ nav b { margin-left: auto; font: var(--caption); font-variant-numeric: tabular-n
 .foot { display: flex; align-items: center; gap: var(--s1); padding-left: var(--s2); }
 .foot p { flex: 1; }
 
-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+main { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .head { display: flex; align-items: baseline; gap: var(--s2); padding: var(--s6) var(--s6) var(--s3); }
 .head h1 { font: var(--title); }
-.sort { margin-left: auto; display: flex; gap: 2px; align-self: center; }
+#count { margin-right: auto; }
+.sort { display: flex; gap: 2px; align-self: center; }
 #several:not([hidden]) + #sort { margin-left: var(--s2); }
 .sort button { height: 28px; padding: 0 var(--s2); color: var(--muted); }
 .sort button:hover { background: var(--hover); color: var(--ink); }
@@ -63,11 +64,19 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #sub button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--s2); color: var(--muted); }
 #sub button:hover, #sub button[aria-pressed=true] { background: var(--hover); color: var(--ink); }
 #sub button[aria-pressed=true] { font-weight: 600; }
-.search { display: flex; align-items: center; gap: var(--s2); height: 32px; margin: 0 var(--s2) var(--s3); flex: none; border-bottom: 1px solid var(--control-line); color: var(--muted); transition: border-color var(--ease), color var(--ease); }
+.search { display: flex; align-items: center; gap: var(--s2); width: 200px; height: 32px; margin-left: var(--s2); align-self: center; flex: none; border-bottom: 1px solid var(--control-line); color: var(--muted); transition: border-color var(--ease), color var(--ease); }
 .search:focus-within { border-color: var(--muted); color: var(--ink); }
 .search input { flex: 1; min-width: 0; height: 100%; padding: 0; color: var(--ink); outline: 0; }
 .search input::placeholder { color: var(--muted); }
 .search input::-webkit-search-cancel-button { display: none; }
+/* 본문이 좁으면 돋보기만 두고, 누르면 다른 버튼을 가리고 왼쪽으로 펼친다. 검색어가 남아 있으면 돋보기에 밑줄을 둔다. */
+@container (max-width: 760px) {
+  .search { position: relative; z-index: 3; width: 32px; margin-left: 0; padding: 0 var(--s2); overflow: hidden; border-color: transparent; }
+  .search:has(input:not(:placeholder-shown)) { border-color: var(--muted); color: var(--ink); }
+  .search:focus-within { width: 240px; margin-left: -208px; border-color: var(--muted); }
+  .search:not(:focus-within) .icon { display: none; }
+  .head:has(.search:focus-within) .sort { visibility: hidden; }
+}
 #warnings { margin: 0 var(--s6) var(--s2); }
 #warnings ul { padding: var(--s1) 0 0 var(--s4); }
 #list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--s4) var(--s6); scrollbar-width: thin; scrollbar-color: var(--control-line) transparent; }
@@ -243,9 +252,6 @@ dialog .error { color: var(--danger); white-space: pre-line; }
 @media (max-width: 680px) {
   body { grid-template-columns: 48px minmax(0, 1fr); }
   #host, nav span, nav b, .foot p { display: none; }
-  /* 좁을 때는 돋보기만 두고, 누르거나 검색어가 있으면 본문 위로 펼친다. */
-  .search { position: relative; z-index: 3; padding: 0 var(--s2); margin: 0 0 var(--s3); background: var(--chrome); border-color: transparent; }
-  .search:focus-within, .search:has(input:not(:placeholder-shown)) { width: 240px; border-color: var(--muted); }
   nav button { justify-content: center; }
   .foot { padding: 0; justify-content: center; }
   .row, .shares .row { --meta: ; }
@@ -277,11 +283,6 @@ dialog .error { color: var(--danger); white-space: pre-line; }
 </svg>
 <aside>
   <p id="host" class="clip" data-en="My PC">내 PC</p>
-  <label class="search">
-    <svg><use href="#i-search"/></svg>
-    <input id="q" type="search" placeholder="검색" aria-label="목록 검색" title="이름, 설명, 경로 검색 (Ctrl+F)" data-en-placeholder="Search" data-en-aria-label="Search the list" data-en-title="Search name, description, path (Ctrl+F)">
-    <button id="clear" class="icon" type="button" aria-label="검색어 지우기" data-en-aria-label="Clear search" hidden><svg><use href="#i-close"/></svg></button>
-  </label>
   <nav id="tabs" aria-label="분류" data-en-aria-label="Categories"></nav>
   <div class="foot">
     <p id="when" class="caption clip" role="status"></p>
@@ -295,6 +296,11 @@ dialog .error { color: var(--danger); white-space: pre-line; }
     <div id="home" class="sort" hidden><button id="past" type="button" data-en="Cleanup history">정리 기록</button><button id="advise" type="button" data-en="Ask AI">AI에게 물어보기</button></div>
     <div id="several" class="sort" hidden><button type="button" data-en="Clean up several">여러 개 정리</button></div>
     <div id="sort" class="sort" role="group" aria-label="정렬" data-en-aria-label="Sort by"><button type="button" data-sort="name" data-en="Name">이름순</button><button type="button" data-sort="date" data-en="Newest">최근순</button><button type="button" data-sort="opened" data-en="Least used">오래 안 연 순</button><button type="button" data-sort="size" data-en="Size">용량순</button></div>
+    <label class="search">
+      <svg><use href="#i-search"/></svg>
+      <input id="q" type="search" placeholder="검색" aria-label="목록 검색" title="이름, 설명, 경로 검색 (Ctrl+F)" data-en-placeholder="Search" data-en-aria-label="Search the list" data-en-title="Search name, description, path (Ctrl+F)">
+      <button id="clear" class="icon" type="button" aria-label="검색어 지우기" data-en-aria-label="Clear search" hidden><svg><use href="#i-close"/></svg></button>
+    </label>
   </div>
   <div id="sub" role="group" aria-label="세부 분류" data-en-aria-label="Subcategories" hidden></div>
   <details id="warnings" class="caption" hidden><summary data-en="Some items could not be read">읽지 못한 항목이 있습니다</summary><ul></ul></details>
