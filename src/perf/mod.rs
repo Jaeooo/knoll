@@ -44,6 +44,14 @@ pub fn command(name: &str) -> Result<(), String> {
     }
 }
 
+/// 켤 때 이 PC에 등록한 것을 모두 되돌린다. 기록은 남긴다.
+pub fn remove() -> Result<(), String> {
+    if switch::admin_is_on() {
+        switch::admin(false)?;
+    }
+    switch::turn_off()
+}
+
 /// 하루의 시간별 값. 기록이 없으면 null이다.
 pub fn hours(day: i64) -> Value {
     if files().is_empty() {

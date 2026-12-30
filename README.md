@@ -6,7 +6,7 @@ Knoll is a Windows app that shows what is on your PC, what changed, and when it 
 
 ## Use
 
-Double-click `knoll.exe` to open the window and read the list. To read it again, press the refresh button at the bottom left or F5. Click an item to see its full description and location on the right. Ctrl+F searches, the up and down arrows move between items, and Esc closes the details.
+Run `Knoll-Setup.exe` to install Knoll for your account and open it from the Start menu, or double-click `knoll.exe` to use it without installing. The window opens and reads the list. To read it again, press the refresh button at the bottom left or F5. Click an item to see its full description and location on the right. Ctrl+F searches, the up and down arrows move between items, and Esc closes the details.
 
 Projects are searched up to 5 levels deep in your user folder. To search other drives or folders too, pass them as arguments.
 
@@ -17,6 +17,8 @@ knoll.exe D:\work E:\projects
 The interface is Korean when the Windows display language is Korean, and English otherwise. Set the environment variable `KNOLL_LANG` to `ko` or `en` to choose one.
 
 With `--json`, Knoll writes the list to standard output without opening a window. Send it to a file or a pipe, as in `knoll.exe --json > list.json`.
+
+Uninstall Knoll from Windows Settings. This also turns off performance collection. Your history stays in `%LOCALAPPDATA%\Knoll`; delete that folder to remove it too.
 
 ## Turn off and remove
 
@@ -117,7 +119,7 @@ cargo test
 cargo build --release
 ```
 
-The result is `target/release/knoll.exe`. The window uses tao and the interface uses wry (WebView2 on Windows). The interface code is `src/page.html`, and its design rules are in [DESIGN.md](DESIGN.md) (Korean). Every text on screen is written in Korean and English side by side: `tr` and `trf!` in Rust, `L` and `data-en` in the page. The Pretendard font in `assets/` is built into the executable. 
+The result is `target/release/knoll.exe`. To make the installer `target/Knoll-Setup.exe`, run `makensis windows/knoll.nsi` with [NSIS](https://nsis.sourceforge.io) 3 after that. The window uses tao and the interface uses wry (WebView2 on Windows). The interface code is `src/page.html`, and its design rules are in [DESIGN.md](DESIGN.md) (Korean). Every text on screen is written in Korean and English side by side: `tr` and `trf!` in Rust, `L` and `data-en` in the page. The Pretendard font in `assets/` is built into the executable. 
 
 ### macOS
 

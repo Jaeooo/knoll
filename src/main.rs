@@ -54,6 +54,11 @@ fn main() {
         let seconds = env::args().nth(2).and_then(|s| s.parse().ok()).filter(|s| *s > 0).unwrap_or(60);
         return perf::collect(std::time::Duration::from_secs(seconds));
     }
+    // 설치 프로그램이 앱을 지우기 전에 부른다.
+    #[cfg(windows)]
+    if env::args().nth(1).as_deref() == Some("--uninstall") {
+        std::process::exit(perf::remove().is_err().into());
+    }
     let (flags, roots): (Vec<_>, Vec<_>) = env::args().skip(1).partition(|a| a == "--json");
     let roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
     if !flags.is_empty() {

@@ -6,7 +6,7 @@
 
 ## 사용
 
-`knoll.exe`를 두 번 클릭하면 창이 열리고 목록을 읽는다. 새로 읽으려면 왼쪽 아래의 다시 읽기 버튼을 누르거나 F5를 누른다. 항목을 누르면 오른쪽에 전체 설명과 위치가 나온다. Ctrl+F로 검색하고 위아래 화살표로 항목을 옮겨 다니며 Esc로 상세를 닫는다.
+`Knoll-Setup.exe`를 실행하면 내 계정에 설치되고 시작 메뉴에서 열 수 있다. 설치하지 않고 `knoll.exe`를 두 번 클릭해 써도 된다. 창이 열리면 목록을 읽는다. 새로 읽으려면 왼쪽 아래의 다시 읽기 버튼을 누르거나 F5를 누른다. 항목을 누르면 오른쪽에 전체 설명과 위치가 나온다. Ctrl+F로 검색하고 위아래 화살표로 항목을 옮겨 다니며 Esc로 상세를 닫는다.
 
 프로젝트는 사용자 폴더에서 5단계까지 찾는다. 다른 드라이브나 폴더도 찾으려면 인수로 넘긴다.
 
@@ -17,6 +17,8 @@ knoll.exe D:\work E:\projects
 화면은 Windows 표시 언어가 한국어이면 한국어로, 아니면 영어로 나온다. 환경변수 `KNOLL_LANG`에 `ko`나 `en`을 넣으면 그 언어로 나온다.
 
 `--json`을 붙이면 창을 열지 않고 목록을 표준 출력으로 내보낸다. 이때는 `knoll.exe --json > list.json`처럼 파일이나 파이프로 받는다.
+
+제거는 Windows 설정에서 한다. 이때 성능 수집도 함께 꺼진다. 기록은 `%LOCALAPPDATA%\Knoll`에 남으므로, 기록까지 없애려면 이 폴더를 지운다.
 
 ## 끄기와 제거
 
@@ -117,7 +119,7 @@ cargo test
 cargo build --release
 ```
 
-결과는 `target/release/knoll.exe`에 생긴다. 창은 tao, 화면은 wry(Windows에서는 WebView2)로 띄운다. 화면 코드는 `src/page.html`이고 디자인 규칙은 [DESIGN.md](DESIGN.md)에 있다. 화면에 나오는 글은 한국어와 영어를 나란히 적는다. Rust에서는 `tr`과 `trf!`, 화면에서는 `L`과 `data-en`을 쓴다. 글꼴 Pretendard는 `assets/`에 넣어 실행 파일에 함께 담는다(SIL Open Font License).
+결과는 `target/release/knoll.exe`에 생긴다. 그다음 [NSIS](https://nsis.sourceforge.io) 3으로 `makensis windows/knoll.nsi`를 실행하면 설치 파일 `target/Knoll-Setup.exe`가 생긴다. 창은 tao, 화면은 wry(Windows에서는 WebView2)로 띄운다. 화면 코드는 `src/page.html`이고 디자인 규칙은 [DESIGN.md](DESIGN.md)에 있다. 화면에 나오는 글은 한국어와 영어를 나란히 적는다. Rust에서는 `tr`과 `trf!`, 화면에서는 `L`과 `data-en`을 쓴다. 글꼴 Pretendard는 `assets/`에 넣어 실행 파일에 함께 담는다(SIL Open Font License).
 
 ### macOS
 
