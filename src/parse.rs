@@ -61,6 +61,7 @@ pub fn remote_label(config: &str) -> String {
 }
 
 /// 레지스트리의 설치일은 YYYYMMDD가 원칙이지만 다른 값을 넣는 앱이 있어 올바른 날짜만 쓴다.
+#[cfg(any(test, windows))]
 pub fn install_date(value: &str) -> String {
     if value.len() != 8 || !value.bytes().all(|b| b.is_ascii_digit()) {
         return String::new();

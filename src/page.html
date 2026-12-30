@@ -572,7 +572,7 @@ function columns(title, days) {
   box.append(el('h2', '', title), plot);
   return box;
 }
-const within = (dir, path) => path.toLowerCase().startsWith(`${dir.toLowerCase().replace(/[\\/]+$/, '')}\\`);
+const within = (dir, path) => path.toLowerCase().replaceAll('\\', '/').startsWith(`${dir.toLowerCase().replaceAll('\\', '/').replace(/\/+$/, '')}/`);
 function graph(items) {
   const sums = (list, name, value) => [...Map.groupBy(list, name)].map(([k, v]) => [k, v.reduce((n, i) => n + value(i), 0)]);
   const bySize = () => document.querySelector('[data-sort=size]').click(), sized = (list) => list.map((i) => [i.size ?? 0, i]);

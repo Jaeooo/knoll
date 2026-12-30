@@ -89,4 +89,8 @@ cargo test
 cargo build --release
 ```
 
-The result is `target/release/knoll.exe`. The window uses tao and the interface uses wry (WebView2 on Windows). The interface code is `src/page.html`, and its design rules are in [DESIGN.md](DESIGN.md) (Korean). Every text on screen is written in Korean and English side by side: `tr` and `trf!` in Rust, `L` and `data-en` in the page. The Pretendard font in `assets/` is built into the executable. There is code for macOS, but it has not been built or tested.
+The result is `target/release/knoll.exe`. The window uses tao and the interface uses wry (WebView2 on Windows). The interface code is `src/page.html`, and its design rules are in [DESIGN.md](DESIGN.md) (Korean). Every text on screen is written in Korean and English side by side: `tr` and `trf!` in Rust, `L` and `data-en` in the page. The Pretendard font in `assets/` is built into the executable. 
+
+### macOS
+
+There is code for macOS 14.5 and later, but it has only been type-checked from Windows. It has never been linked, run or tested on a Mac, so there is no Mac download. It is meant to cover apps, CLI packages, dev environments, projects, AI skills, plugins, MCP servers and token usage. Startup entries, open ports, environment variables, app icons and performance are Windows only. On a Mac, `sh mac/bundle.sh` should produce `target/Knoll.app`.

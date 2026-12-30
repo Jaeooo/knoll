@@ -50,7 +50,18 @@ impl Action {
                 if !kind.is_dir() || kind.is_symlink() {
                     return Err(tr("목록을 읽은 뒤 폴더가 바뀌었습니다. 다시 읽어 주세요.", "The folder changed after the list was read. Please refresh.").into());
                 }
-                trash::delete(path).map_err(|e| trf!("휴지통으로 옮기지 못했습니다. 사용 중인 파일이 있는지 확인해 주세요. ({e})", "Could not move it to the Recycle Bin. Check whether any of its files are in use. ({e})"))
+                #[cfg(not(target_os = "macos"))]
+                let moved = trash::delete(path);
+                #[cfg(target_os = "macos")]
+                let moved = {
+                    use trash::macos::{DeleteMethod, TrashContextExtMacos};
+                    // 기본값은 Finder를 조종하는 권한을 따로 받아야 한다.
+                    let mut bin = trash::TrashContext::default();
+                    bin.set_delete_method(DeleteMethod::NsFileManager);
+                    bin.delete(path)
+                };
+                let bin = if cfg!(target_os = "macos") { "Trash" } else { "Recycle Bin" };
+                moved.map_err(|e| trf!("휴지통으로 옮기지 못했습니다. 사용 중인 파일이 있는지 확인해 주세요. ({e})", "Could not move it to the {bin}. Check whether any of its files are in use. ({e})"))
             }
             Kind::Unlink { paths } => {
                 if !paths.iter().all(|p| p.is_symlink()) {
@@ -89,14 +100,17 @@ mod tests {
         assert!(!run("--force") && !run("a & del") && !run("a%PATH%") && !run(""));
     }
 
-    #[cfg(windows)]
     #[test]
     fn unlink_keeps_the_original_and_refuses_real_folders() {
         let root = std::env::temp_dir().join(format!("knoll-unlink-{}", std::process::id()));
         let (original, link) = (root.join("original"), root.join("link"));
         fs::create_dir_all(&original).unwrap();
         fs::write(original.join("SKILL.md"), "내용").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&original, &link).unwrap();
+        #[cfg(windows)]
         let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&original).output().unwrap();
+        #[cfg(windows)]
         assert!(made.status.success());
         let unlink = |p: &PathBuf| Action::new("", Kind::Unlink { paths: vec![p.clone()] }).execute();
         let trash_link = Action::new("", Kind::Trash { path: link.clone() }).execute();

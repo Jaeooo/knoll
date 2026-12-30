@@ -89,4 +89,8 @@ cargo test
 cargo build --release
 ```
 
-결과는 `target/release/knoll.exe`에 생긴다. 창은 tao, 화면은 wry(Windows에서는 WebView2)로 띄운다. 화면 코드는 `src/page.html`이고 디자인 규칙은 [DESIGN.md](DESIGN.md)에 있다. 화면에 나오는 글은 한국어와 영어를 나란히 적는다. Rust에서는 `tr`과 `trf!`, 화면에서는 `L`과 `data-en`을 쓴다. 글꼴 Pretendard는 `assets/`에 넣어 실행 파일에 함께 담는다(SIL Open Font License). Mac용 코드가 들어 있지만 빌드하거나 시험하지 않았다.
+결과는 `target/release/knoll.exe`에 생긴다. 창은 tao, 화면은 wry(Windows에서는 WebView2)로 띄운다. 화면 코드는 `src/page.html`이고 디자인 규칙은 [DESIGN.md](DESIGN.md)에 있다. 화면에 나오는 글은 한국어와 영어를 나란히 적는다. Rust에서는 `tr`과 `trf!`, 화면에서는 `L`과 `data-en`을 쓴다. 글꼴 Pretendard는 `assets/`에 넣어 실행 파일에 함께 담는다(SIL Open Font License).
+
+### macOS
+
+macOS 14.5 이상을 위한 코드가 있지만 Windows에서 타입 검사만 했다. 맥에서 링크하거나 실행하거나 시험한 적이 없어 맥용 파일은 배포하지 않는다. 앱, CLI 패키지, 개발 환경, 프로젝트, AI 스킬, 플러그인, MCP 서버, 토큰 사용량을 보이도록 만들었다. 자동 실행, 열린 포트, 환경변수, 앱 아이콘, 성능은 Windows에서만 나온다. 맥에서 `sh mac/bundle.sh`를 실행하면 `target/Knoll.app`이 생기도록 작성했다.

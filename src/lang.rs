@@ -1,4 +1,4 @@
-//! 화면에 나오는 글의 언어. Windows의 표시 언어가 한국어이면 한국어, 아니면 영어이다.
+//! 화면에 나오는 글의 언어. 시스템의 표시 언어가 한국어이면 한국어, 아니면 영어이다.
 use std::sync::OnceLock;
 
 pub fn english() -> bool {
@@ -13,7 +13,19 @@ fn system_is_korean() -> bool {
     unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x12 }
 }
 
-#[cfg(not(windows))]
+/// Finder에서 연 앱에는 LANG이 없으므로 시스템 설정의 언어 순서를 읽는다.
+#[cfg(target_os = "macos")]
+fn system_is_korean() -> bool {
+    crate::collect::run("/usr/bin/defaults", &["read", "-g", "AppleLanguages"]).is_ok_and(|list| first_is_korean(&list))
+}
+
+/// `( "ko-KR", "en-US" )`처럼 나온다.
+#[cfg(any(test, target_os = "macos"))]
+fn first_is_korean(list: &str) -> bool {
+    list.trim_start_matches(|c: char| !c.is_ascii_alphabetic()).starts_with("ko")
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system_is_korean() -> bool {
     std::env::var("LANG").is_ok_and(|l| l.starts_with("ko"))
 }
@@ -32,6 +44,12 @@ pub(crate) use trf;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mac_language_is_the_first_one() {
+        assert!(super::first_is_korean("(\n    \"ko-KR\",\n    \"en-US\"\n)"));
+        assert!(!super::first_is_korean("(\n    \"en-US\",\n    \"ko-KR\"\n)") && !super::first_is_korean(""));
+    }
+
     const PAGE: &str = include_str!("page.html");
 
     /// 화면은 Rust가 보낸 글을 보고 동작을 고른다. 한쪽만 고치면 여기서 걸린다.

@@ -1,4 +1,4 @@
-//! 예기치 않은 오류를 %LOCALAPPDATA%\Knoll\knoll.log에 남긴다. 외부로 보내지 않는다.
+//! 예기치 않은 오류를 Knoll 폴더의 knoll.log에 남긴다. 외부로 보내지 않는다.
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -8,6 +8,9 @@ const LIMIT: u64 = 256 * 1024;
 
 /// Knoll이 이 PC에 남기는 파일의 자리
 pub fn folder() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return env::home_dir().map(|h| h.join("Library/Application Support/Knoll"));
+    #[cfg(not(target_os = "macos"))]
     env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Knoll"))
 }
 

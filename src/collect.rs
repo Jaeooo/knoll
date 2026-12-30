@@ -1,6 +1,8 @@
 use crate::lang::{tr, trf};
 use crate::actions::{Action, Kind};
-use crate::parse::{frontmatter, install_date, name_version, plugin_details, remote_label, version_in};
+use crate::parse::{frontmatter, name_version, plugin_details, remote_label, version_in};
+#[cfg(windows)]
+use crate::parse::install_date;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -106,7 +108,7 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
     let mcp = mcp(&home, &plugins, &projects);
     let section = |id, label, items| Section { id, label, items };
     let mut inventory = Inventory {
-        host: env::var("COMPUTERNAME").or_else(|_| run("hostname", &[]).map(|h| h.trim().into())).unwrap_or_default(),
+        host: host(),
         sections: vec![
             section("apps", tr("앱", "Apps"), apps.items),
             section("packages", tr("CLI 패키지", "CLI packages"), packages.items),
@@ -132,6 +134,11 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
         inventory.sections.push(section("usage", tr("사용량", "Usage"), vec![]));
     }
     inventory
+}
+
+fn host() -> String {
+    let name = if cfg!(target_os = "macos") { run("/usr/sbin/scutil", &["--get", "ComputerName"]) } else { env::var("COMPUTERNAME").or_else(|_| run("hostname", &[])) };
+    name.map(|n| n.trim().into()).unwrap_or_default()
 }
 
 // ---- 파일과 명령
@@ -184,6 +191,11 @@ pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    // npm처럼 스크립트로 된 도구는 PATH에서 node를 찾는다.
+    #[cfg(not(windows))]
+    if let Some(path) = SHELL_PATH.get() {
+        command.env("PATH", path);
+    }
     finish(command, limit).and_then(|output| {
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).into());
@@ -196,7 +208,12 @@ pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &
 
 /// 끝날 때까지 기다린다. 시간을 넘기면 그 명령이 띄운 프로세스까지 끝낸다.
 fn finish(mut command: Command, limit: Duration) -> Result<Output, String> {
+    // 띄운 프로세스까지 한 번에 끝낼 수 있게 묶는다.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let group = format!("-{}", child.id());
     #[cfg(windows)]
     let job = crate::job::Job::holding(&child);
     let (send, receive) = mpsc::channel();
@@ -204,6 +221,8 @@ fn finish(mut command: Command, limit: Duration) -> Result<Output, String> {
     receive.recv_timeout(limit).map_err(|_| {
         #[cfg(windows)]
         job.iter().for_each(crate::job::Job::kill);
+        #[cfg(unix)]
+        let _ = Command::new("/bin/kill").args(["-KILL", "--", &group]).stderr(Stdio::null()).status();
         tr("응답 시간 초과", "Timed out")
     })?.map_err(|e| e.to_string())
 }
@@ -217,20 +236,53 @@ fn joined<T: Default>(result: thread::Result<T>, what: &str, warnings: &mut Vec<
 }
 
 /// 설치되지 않은 도구는 None이다.
-#[cfg(windows)]
 pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
     tool_within(READ, name, args)
 }
 
-#[cfg(windows)]
 pub fn tool_within(limit: Duration, name: &str, args: &[&str]) -> Option<Result<String, String>> {
-    let path = env::var_os("PATH")?;
-    let file = env::split_paths(&path)
+    let names = if cfg!(windows) { ["exe", "cmd", "bat"].map(|x| format!("{name}.{x}")).to_vec() } else { vec![name.to_string()] };
+    let file = env::split_paths(&search_path()?)
         // 빈 칸이나 상대 경로는 지금 폴더를 뜻해 엉뚱한 파일이 실행될 수 있다.
         .filter(|d| d.is_absolute())
-        .flat_map(|d| ["exe", "cmd", "bat"].map(|x| d.join(format!("{name}.{x}"))))
+        .flat_map(|d| names.iter().map(move |n| d.join(n)).collect::<Vec<_>>())
         .find(|f| f.is_file())?;
+    // 개발 도구가 없는 Mac에서 이 파일을 실행하면 설치하라는 창이 뜬다.
+    if file == Path::new("/usr/bin/python3") && run("/usr/bin/xcode-select", &["-p"]).is_err() {
+        return None;
+    }
     Some(run_within(limit, file, args))
+}
+
+#[cfg(windows)]
+fn search_path() -> Option<std::ffi::OsString> {
+    env::var_os("PATH")
+}
+
+#[cfg(not(windows))]
+static SHELL_PATH: std::sync::OnceLock<std::ffi::OsString> = std::sync::OnceLock::new();
+
+/// Finder에서 연 앱은 터미널의 PATH를 물려받지 않으므로 로그인 셸에 한 번 묻는다.
+#[cfg(not(windows))]
+fn search_path() -> Option<std::ffi::OsString> {
+    let ask = || {
+        let own = env::var("PATH").unwrap_or_default();
+        // 터미널에서 열었다면 이미 맞는 값이다. 이때 셸을 또 띄우면 터미널을 두고 다투다 멈출 수 있다.
+        if env::var_os("TERM").is_some() {
+            return own.into();
+        }
+        let shell = env::var("SHELL").unwrap_or("/bin/zsh".into());
+        // 설정 파일이 글을 찍을 수 있어 표시 뒤의 값만 쓴다.
+        let answer = run_within(Duration::from_secs(10), shell, &["-ilc", "echo knoll-path; /usr/bin/printenv PATH"]);
+        let path = answer.ok().and_then(|a| path_after_mark(&a).map(String::from));
+        path.unwrap_or_else(|| format!("/opt/homebrew/bin:/usr/local/bin:{own}")).into()
+    };
+    Some(SHELL_PATH.get_or_init(ask).clone())
+}
+
+#[cfg(any(test, not(windows)))]
+fn path_after_mark(answer: &str) -> Option<&str> {
+    answer.split("knoll-path\n").last()?.lines().next().filter(|p| p.starts_with('/'))
 }
 
 /// Windows에 든 프로그램의 전체 경로. 이름만 쓰면 Knoll 옆에 놓인 같은 이름의 파일이 먼저 실행된다.
@@ -241,19 +293,6 @@ pub fn system32(name: &str) -> PathBuf {
     // SAFETY: 버퍼는 살아 있고 길이는 슬라이스가 함께 넘긴다.
     let length = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buffer)) } as usize;
     PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length.min(260)])).join(name)
-}
-
-/// Mac의 앱은 터미널의 PATH를 물려받지 않으므로 로그인 셸을 거친다.
-#[cfg(not(windows))]
-pub fn tool_within(_: Duration, name: &str, args: &[&str]) -> Option<Result<String, String>> {
-    tool(name, args)
-}
-
-#[cfg(not(windows))]
-pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
-    let shell = env::var("SHELL").unwrap_or("/bin/sh".into());
-    run(&shell, &["-lc", &format!("command -v {name}")]).ok()?;
-    Some(run(&shell, &["-lc", &format!("{name} {}", args.join(" "))]))
 }
 
 // ---- 앱
@@ -324,10 +363,16 @@ fn apps() -> Result<Found, String> {
 fn apps() -> Result<Found, String> {
     let output = run("/usr/sbin/system_profiler", &["SPApplicationsDataType", "-json"])?;
     let found: Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
-    let own = env::home_dir().unwrap_or_default().join("Applications");
-    let items = found["SPApplicationsDataType"].as_array().into_iter().flatten().filter_map(|app| {
+    Ok(Found { items: mac_apps(&found, &env::home_dir().unwrap_or_default().join("Applications")), ..Default::default() })
+}
+
+/// 사용자가 넣은 앱만 남긴다. 다른 앱 안에 든 도구와 macOS에 딸린 앱은 뺀다.
+#[cfg(any(test, target_os = "macos"))]
+fn mac_apps(found: &Value, own: &Path) -> Vec<Item> {
+    let apps = found["SPApplicationsDataType"].as_array().into_iter().flatten().filter_map(|app| {
         let path = string(&app["path"]);
-        (path.starts_with("/Applications/") || Path::new(&path).starts_with(&own)).then(|| Item {
+        let listed = (path.starts_with("/Applications/") || Path::new(&path).starts_with(own)) && !path.contains(".app/");
+        listed.then(|| Item {
             name: string(&app["_name"]),
             version: string(&app["version"]),
             source: tr("Mac 앱", "Mac app").into(),
@@ -336,7 +381,7 @@ fn apps() -> Result<Found, String> {
             ..Default::default()
         })
     });
-    Ok(Found { items: items.collect(), ..Default::default() })
+    apps.collect()
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -454,7 +499,7 @@ fn runtimes(home: &Path) -> Vec<Item> {
         ("Node.js", "node", &["--version"]),
         ("Bun", "bun", &["--version"]),
         ("Deno", "deno", &["--version"]),
-        ("Python", "python", &["--version"]),
+        ("Python", if cfg!(target_os = "macos") { "python3" } else { "python" }, &["--version"]),
         ("Go", "go", &["version"]),
         (".NET SDK", "dotnet", &["--version"]),
         ("Ruby", "ruby", &["--version"]),
@@ -756,6 +801,8 @@ const MANIFESTS: [(&str, &str); 10] = [
     ("pubspec.yaml", "Flutter"),
     ("CMakeLists.txt", "C/C++"),
 ];
+/// Mac에서 이 폴더를 열면 사진과 음악에 접근할지 묻는 창이 뜬다.
+const MEDIA: [&str; 3] = ["Pictures", "Music", "Movies"];
 const SKIP: [&str; 15] = [
     "node_modules", "AppData", "Library", "Applications", "venv", "__pycache__", "dist", "build", "target",
     "$RECYCLE.BIN", "System Volume Information", "Windows", "Program Files", "Program Files (x86)", "ProgramData",
@@ -839,6 +886,8 @@ fn walk(folder: &Folder, found: &mut Vec<Item>, folders: &mut Vec<Item>) -> Vec<
         }
         if let Some(folder) = rebuildable(&entry.path(), &name, &files, inside.unwrap_or(dir)) {
             folders.push(folder);
+        } else if cfg!(target_os = "macos") && (name.ends_with(".app") || name.ends_with(".photoslibrary") || (*depth == 0 && MEDIA.contains(&name.as_str()))) {
+            continue;
         } else if !name.starts_with('.') && !SKIP.contains(&name.as_str()) {
             inner.push(Folder { path: entry.path(), depth: depth + 1, inside: inside.cloned() });
         }
@@ -872,14 +921,18 @@ fn rebuildable(path: &Path, name: &str, siblings: &HashSet<String>, project: &Pa
 
 /// 개발 도구가 내려받아 둔 파일. 도구의 기본 위치만 본다.
 pub fn caches(home: &Path) -> Vec<Item> {
-    let local = env::var_os("LOCALAPPDATA").map_or(home.join(".cache"), PathBuf::from);
+    #[cfg(not(target_os = "macos"))]
+    let (local, npm, pnpm, yarn, uv, pip) = (env::var_os("LOCALAPPDATA").map_or(home.join(".cache"), PathBuf::from), "npm-cache", "pnpm/store", "Yarn/Cache", "uv/cache", "pip/Cache");
+    // local과 이어 붙일 때 절대 경로는 그대로 쓰인다.
+    #[cfg(target_os = "macos")]
+    let (local, npm, pnpm, yarn, uv, pip) = (home.join("Library/Caches"), home.join(".npm/_cacache"), home.join("Library/pnpm/store"), "Yarn", home.join(".cache/uv"), "pip");
     let places = [
-        ("npm", local.join("npm-cache")),
-        ("pnpm", local.join("pnpm/store")),
-        ("Yarn", local.join("Yarn/Cache")),
+        ("npm", local.join(npm)),
+        ("pnpm", local.join(pnpm)),
+        ("Yarn", local.join(yarn)),
         ("Bun", home.join(".bun/install/cache")),
-        ("uv", local.join("uv/cache")),
-        ("pip", local.join("pip/Cache")),
+        ("uv", local.join(uv)),
+        ("pip", local.join(pip)),
         ("Cargo", home.join(".cargo/registry")),
         ("Go", local.join("go-build")),
         ("Gradle", home.join(".gradle/caches")),
@@ -956,17 +1009,35 @@ fn intro(readme: &str) -> String {
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
     #[test]
     fn slow_commands_are_ended_with_their_children() {
         let file = env::temp_dir().join(format!("knoll-late-{}.txt", std::process::id()));
+        // 바깥 셸을 끝내도 안쪽 셸이 살아 있으면 파일이 생긴다.
+        #[cfg(windows)]
         let mut command = Command::new("cmd");
-        // 바깥 cmd를 끝내도 안쪽 cmd가 살아 있으면 파일이 생긴다.
+        #[cfg(windows)]
         command.args(["/C", "cmd /C ping -n 4 127.0.0.1 >nul & cmd /C echo x>"]).arg(&file);
+        #[cfg(unix)]
+        let mut command = Command::new("/bin/sh");
+        #[cfg(unix)]
+        command.args(["-c", "(sleep 3; echo x > \"$0\") & wait"]).arg(&file);
         let start = std::time::Instant::now();
         assert!(finish(command, Duration::from_millis(500)).is_err() && start.elapsed() < Duration::from_secs(2));
         thread::sleep(Duration::from_secs(4));
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn mac_shell_answers_and_app_lists_are_read() {
+        assert_eq!(path_after_mark("환영합니다\nknoll-path\n/opt/homebrew/bin:/usr/bin\n"), Some("/opt/homebrew/bin:/usr/bin"));
+        assert_eq!((path_after_mark("knoll-path\n"), path_after_mark("오류")), (None, None));
+        let app = |name: &str, path: &str| serde_json::json!({ "_name": name, "path": path, "version": "1.2", "lastModified": "2026-01-02T03:04:05Z" });
+        let found = serde_json::json!({ "SPApplicationsDataType": [
+            app("Firefox", "/Applications/Firefox.app"), app("Mine", "/Users/a/Applications/Mine.app"),
+            app("Instruments", "/Applications/Xcode.app/Contents/Applications/Instruments.app"), app("Mail", "/System/Applications/Mail.app"),
+        ] });
+        let names: Vec<String> = mac_apps(&found, Path::new("/Users/a/Applications")).into_iter().map(|a| a.name).collect();
+        assert_eq!(names, ["Firefox", "Mine"]);
     }
 
     #[test]

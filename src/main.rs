@@ -8,6 +8,8 @@ mod icons;
 mod job;
 mod lang;
 mod log;
+#[cfg(target_os = "macos")]
+mod menu;
 #[cfg(windows)]
 mod native;
 mod parse;
@@ -76,10 +78,24 @@ fn json(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("목록은 항상 JSON으로 바꿀 수 있다")
 }
 
+/// 화면은 html의 lang을 보고 언어를 고른다. Mac에서는 휴지통의 영어 이름과 기록 파일의 자리가 다르다.
+fn page(english: bool, mac: bool) -> String {
+    let mut page = PAGE.to_string();
+    if english {
+        page = page.replacen("lang=\"ko\"", "lang=\"en\"", 1);
+    }
+    if mac {
+        page = page.replace("Recycle Bin", "Trash").replace(r"%LOCALAPPDATA%\\Knoll\\knoll.log", "~/Library/Application Support/Knoll/knoll.log");
+    }
+    page
+}
+
 fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     thread::spawn(perf::update);
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    let _menu = menu::install()?;
     let builder = WindowBuilder::new()
         .with_title("Knoll")
         .with_inner_size(LogicalSize::new(1200.0, 820.0))
@@ -96,15 +112,13 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let proxy = event_loop.create_proxy();
     let actions = Arc::new(Mutex::new(HashMap::new()));
     // 지정하지 않으면 실행 파일 옆에 데이터 폴더가 생긴다.
-    let mut context = WebContext::new(env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Knoll")));
+    let mut context = WebContext::new(log::folder());
     let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_background_color(background)
         .with_custom_protocol("app".into(), |_, request| {
             let (kind, body): (_, Cow<'static, [u8]>) = match request.uri().path() {
                 "/font.woff2" => ("font/woff2", include_bytes!("../assets/PretendardVariable.woff2").as_slice().into()),
-                // 화면은 html의 lang을 보고 언어를 고른다.
-                _ if lang::english() => ("text/html; charset=utf-8", PAGE.replacen("lang=\"ko\"", "lang=\"en\"", 1).into_bytes().into()),
-                _ => ("text/html; charset=utf-8", PAGE.as_bytes().into()),
+                _ => ("text/html; charset=utf-8", page(lang::english(), cfg!(target_os = "macos")).into_bytes().into()),
             };
             Response::builder().header("Content-Type", kind).body(body).expect("고정된 헤더라 실패하지 않는다")
         })
@@ -147,6 +161,8 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 });
             } else if let Some(command) = request.body().strip_prefix("perf").filter(|_| cfg!(windows)) {
+                #[cfg(not(windows))]
+                let _ = command;
                 #[cfg(windows)]
                 {
                     let command = command.to_string();
@@ -224,4 +240,19 @@ fn show_error(message: &str) {
 #[cfg(not(windows))]
 fn show_error(message: &str) {
     eprintln!("{message}");
+    // Finder에서 열면 표준 오류가 보이지 않는다.
+    #[cfg(target_os = "macos")]
+    let _ = collect::run("/usr/bin/osascript", &["-e", "on run argv", "-e", "display alert \"Knoll\" message (item 1 of argv)", "-e", "end run", message]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_page_has_no_windows_places() {
+        let mac = page(true, true);
+        assert!(mac.contains("lang=\"en\"") && !mac.contains("Recycle Bin") && !mac.contains(r"%LOCALAPPDATA%\\Knoll\\knoll.log"));
+        assert!(mac.contains("~/Library/Application Support/Knoll/knoll.log") && page(false, false) == PAGE);
+    }
 }
