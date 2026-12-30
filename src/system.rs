@@ -22,7 +22,7 @@ pub fn system() -> Result<System, String> {
     let item = |value: &Value, source: &str| {
         let path = string(&value["path"]).replace('/', r"\");
         let icon = icons.file_icon(&path).unwrap_or_default();
-        Item { name: string(&value["name"]), detail: string(&value["detail"]), icon, path, source: source.into(), ..Default::default() }
+        Item { name: string(&value["name"]), detail: string(&value["detail"]), icon, missing: is_gone(&path), path, source: source.into(), ..Default::default() }
     };
 
     let mut startup = vec![];
@@ -64,6 +64,9 @@ pub fn system() -> Result<System, String> {
         ..item(value, tr("서비스", "Service"))
     }));
 
+    // 화면의 묶음은 목록의 차례를 따르므로 파일이 없는 등록을 맨 위에 둔다.
+    startup.sort_by_key(|i| !i.missing);
+
     let mut ports: Vec<Item> = list("ports")
         .iter()
         .map(|value| {
@@ -103,6 +106,13 @@ pub fn system() -> Result<System, String> {
 /// 작업 관리자가 남기는 값의 첫 바이트가 홀수이면 꺼진 것이다.
 fn is_off(state: u8) -> bool {
     state % 2 == 1
+}
+
+/// 파일이 없다고 확실히 말할 수 있을 때만 참이다. 뽑아 둔 드라이브, 네트워크 경로, 읽을 권한이 없는 폴더는 지워진 것으로 보지 않는다.
+fn is_gone(path: &str) -> bool {
+    let drive = path.get(..3).filter(|d| d.as_bytes()[0].is_ascii_alphabetic() && d.ends_with(r":\"));
+    let not_found = std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    not_found && drive.is_some_and(|d| std::fs::read_dir(d).is_ok())
 }
 
 /// 작업 관리자와 같은 자리에 켜짐과 꺼짐만 적는다. 프로그램의 등록은 지우지 않는다.
@@ -146,6 +156,16 @@ fn triggers(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_files_known_to_be_deleted_are_gone() {
+        let here = std::env::current_exe().unwrap().display().to_string();
+        assert!(!is_gone(&here) && is_gone(&format!("{here}.gone")) && is_gone(&format!(r"{here}.gone\x.exe")));
+        let unplugged = ('D'..='Z').map(|d| format!(r"{d}:\")).find(|d| !std::path::Path::new(d).exists()).unwrap();
+        for path in ["", "x.exe", "한글.exe", r"\\knoll.invalid\a\x.exe", &format!("{unplugged}x.exe")] {
+            assert!(!is_gone(path), "{path}");
+        }
+    }
 
     #[test]
     fn startup_toggle_writes_the_opposite_state() {

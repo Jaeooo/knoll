@@ -22,6 +22,8 @@ pub struct Item {
     /// "YYYY-MM-DD", ISO 시각 또는 epoch 밀리초. 화면에서 현지 날짜로 바꾼다.
     pub date: Value,
     pub off: bool,
+    /// 등록은 남았는데 실행 파일이 없는 자동 실행
+    pub missing: bool,
     /// PNG data URL. 앱에만 있다.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub icon: String,

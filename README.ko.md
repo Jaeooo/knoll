@@ -36,7 +36,7 @@ knoll.exe D:\work E:\projects
 
 목록은 읽을 때마다 Windows에서 새로 가져온다.
 
-- 자동 실행에는 시작 프로그램, Store 앱, 예약 작업, 자동으로 시작하는 서비스가 나온다. `\Microsoft\`와 `\SoftLanding\` 아래의 예약 작업, Windows 폴더에 든 서비스는 뺀다.
+- 자동 실행에는 시작 프로그램, Store 앱, 예약 작업, 자동으로 시작하는 서비스가 나온다. `\Microsoft\`와 `\SoftLanding\` 아래의 예약 작업, Windows 폴더에 든 서비스는 뺀다. 목록을 읽을 때마다 실행 파일이 있는지 확인해, 없으면 '파일이 없는 등록'으로 묶는다. 연결되지 않은 드라이브, 네트워크 경로, `cmd`나 `rundll32`를 거쳐 실행하는 파일은 가려내지 못한다.
 - 열린 포트에는 접속을 기다리는 프로그램이 나온다. Windows가 여는 포트는 뺀다. 개발 서버는 실행한 스크립트의 위치를 함께 보인다.
 - 환경변수는 이름만 보인다. PATH는 폴더별로 나누어 없는 폴더와 중복을 표시한다.
 - 캐시는 npm, pnpm, Yarn, Bun, uv, pip, Cargo, Go, Gradle, NuGet, Playwright의 기본 위치만 찾는다.

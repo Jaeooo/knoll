@@ -36,7 +36,7 @@ Apps, WSL distributions, runtimes, projects, services, open ports and environmen
 
 The list is read from Windows each time.
 
-- Startup shows startup programs, Store apps, scheduled tasks and services that start automatically. Scheduled tasks under `\Microsoft\` and `\SoftLanding\` and services in the Windows folder are left out.
+- Startup shows startup programs, Store apps, scheduled tasks and services that start automatically. Scheduled tasks under `\Microsoft\` and `\SoftLanding\` and services in the Windows folder are left out. Each time the list is read, entries whose program file no longer exists are grouped as "Program file missing". Files on disconnected drives or network paths, or started through `cmd` or `rundll32`, are not checked.
 - Open ports shows programs waiting for connections. Ports opened by Windows are left out. For dev servers, the location of the script is shown too.
 - Environment variables shows names only. PATH is split by folder, with missing and duplicate folders marked.
 - Caches are looked up only in the default locations of npm, pnpm, Yarn, Bun, uv, pip, Cargo, Go, Gradle, NuGet and Playwright.
