@@ -381,6 +381,11 @@ function scan() {
 let usageState = '';
 const count = (n) => new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 const total = (u) => u.input + u.write + u.read + u.output;
+const tokens = (u) => L(`${count(total(u))} 토큰`, `${count(total(u))} tokens`);
+const dollars = (n) => n > 0 && n < 0.01 ? L('$0.01 미만', 'Under $0.01') : new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: n < 1000 ? 2 : 0 }).format(n);
+const cost = (u) => u.unpriced === u.calls ? L('가격 모름', 'No price') : dollars(u.cost);
+// 프로젝트별은 모델별을 다른 기준으로 나눈 것이라 더하지 않는다.
+const once = (items) => items.filter((i) => i.source !== BY_PROJECT);
 // 앱을 켜거나 다시 읽을 때 목록과 함께 읽는다. 읽는 동안에는 지난 값을 보인다.
 function readUsage(again) {
   if (usageState === 'reading' || (usageState && !again) || !sections.some((s) => s.id === 'usage')) return;
@@ -394,8 +399,9 @@ function used(items) {
   draw();
 }
 function putUsage(items) {
-  all = all.filter((i) => i.section !== 'usage').concat(items.map((i) => prepare({ ...i, version: L(`${count(total(i.used))} 토큰`, `${count(total(i.used))} tokens`),
-    detail: L(`출력 ${count(i.used.output)}, 호출 ${i.used.calls.toLocaleString(LOCALE)}회`, `Output ${count(i.used.output)}, ${plural(i.used.calls, 'call')}`) }, { id: 'usage', label: L('사용량', 'Usage') })));
+  if (items.some((i) => i.used?.cost === undefined)) return; // 비용을 세기 전의 앱이 남긴 값
+  all = all.filter((i) => i.section !== 'usage').concat(items.map((i) => prepare({ ...i, version: cost(i.used),
+    detail: L(`${tokens(i.used)}, 호출 ${i.used.calls.toLocaleString(LOCALE)}회`, `${tokens(i.used)}, ${plural(i.used.calls, 'call')}`) }, { id: 'usage', label: L('사용량', 'Usage') })));
 }
 const prepare = (i, s) => ({ ...i, date: day(i.date), section: s.id, label: s.label,
   hay: [i.name, i.detail, i.version, i.source, i.path].join(' ').toLowerCase() });
@@ -462,9 +468,9 @@ function draw() {
   }
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', b.dataset.sort === sort);
   const shown = hits.filter((i) => tab === 'all' ? i.section !== 'usage' : i.section === tab).sort((a, b) =>
-    (tab === 'usage' ? total(b.used) - total(a.used) : sort === 'date' ? b.date.localeCompare(a.date) : sort === 'size' ? (b.size ?? -1) - (a.size ?? -1) : sort === 'opened' ? (a.running ? 9e15 : a.opened ?? 1e16) - (b.running ? 9e15 : b.opened ?? 1e16) : 0) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
+    (tab === 'usage' ? b.used.cost - a.used.cost || total(b.used) - total(a.used) : sort === 'date' ? b.date.localeCompare(a.date) : sort === 'size' ? (b.size ?? -1) - (a.size ?? -1) : sort === 'opened' ? (a.running ? 9e15 : a.opened ?? 1e16) - (b.running ? 9e15 : b.opened ?? 1e16) : 0) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
   $('title').textContent = menu.find((g) => g.ids.includes(tab))?.label;
-  $('count').textContent = tab === 'usage' ? usageState === 'reading' && shown.length ? L('최근 7일, 새로 읽는 중', 'Last 7 days, refreshing') : L('최근 7일', 'Last 7 days') : L(`${shown.length}개`, plural(shown.length, 'item'));
+  $('count').textContent = tab === 'usage' ? usageState === 'reading' && shown.length ? L('최근 7일, 새로 읽는 중', 'Last 7 days, refreshing') : shown.length ? L(`최근 7일, API 정가로 ${dollars(once(shown).reduce((n, i) => n + i.used.cost, 0))}`, `${dollars(once(shown).reduce((n, i) => n + i.used.cost, 0))} at API prices in the last 7 days`) : L('최근 7일', 'Last 7 days') : L(`${shown.length}개`, plural(shown.length, 'item'));
   // 전체는 검색할 때만 목록을 보이고 평소에는 요약만 보인다.
   const home = tab === 'all' && !words.length;
   document.querySelector('[data-sort=opened]').hidden = tab !== 'apps';
@@ -714,13 +720,12 @@ function byDay(items) {
   for (const i of items) for (const [t, v] of i.when ?? []) { const d = day(t * 1000); if (days.has(d)) days.set(d, days.get(d) + v); }
   return [...days];
 }
-const short = new Intl.NumberFormat(LOCALE, { notation: 'compact' });
 function columns(title, days) {
   const box = el('section', 'graph'), plot = el('div', 'columns'), top = Math.max(...days.map((d) => d[1]), 1);
   plot.append(...days.map(([d, v], n) => {
     const c = el('div', 'column'), fill = el('span', 'fill');
-    fill.style.height = `${v / top * 72}px`; c.title = `${d}${n ? '' : L(' (일부)', ' (partial)')} ${count(v)} ${L('토큰', 'tokens')}`;
-    c.append(el('span', 'caption', v ? short.format(v) : ''), fill, el('span', 'caption', d.slice(5)));
+    fill.style.height = `${v / top * 72}px`; c.title = `${d}${n ? '' : L(' (일부)', ' (partial)')} ${dollars(v)}`;
+    c.append(el('span', 'caption', v ? v < 1 ? '<$1' : `$${Math.round(v).toLocaleString(LOCALE)}` : ''), fill, el('span', 'caption', d.slice(5)));
     return c;
   }));
   box.append(el('h2', '', title), plot);
@@ -741,7 +746,7 @@ function graph(items) {
     return sizeMap(L('다시 만들 수 있는 폴더의 용량', 'Size of folders that can be rebuilt'), [['', items.map((p) => [dev.filter((i) => p.path && within(p.path, i.path)).reduce((n, i) => n + i.size, 0), p]), null, () => {}]]);
   }
   if (tab === 'startup') return bars(L('종류별로 켜진 수', 'Turned on, by type'), sums(items.filter((i) => !i.off), (i) => i.source, () => 1).map(([k, v]) => [k, v, L(`${v}개`, String(v)), () => {}]));
-  if (tab === 'usage' && items.length) return columns(L('날짜별 토큰', 'Tokens by day'), byDay(items.filter((i) => i.source !== BY_PROJECT)));
+  if (tab === 'usage' && items.length) return columns(L('날짜별 비용', 'Cost by day'), byDay(once(items)));
   return null;
 }
 // 아이콘을 읽지 못한 앱과 다른 분류의 항목은 분류 아이콘으로 자리를 채워 글자 줄을 맞춘다.
@@ -769,7 +774,7 @@ function pluginRow(p) {
 }
 // 행의 막대가 견주는 값. 토큰은 합계가 겹치지 않는 묶음 안에서만 견준다.
 let largest = new Map();
-const weight = (i) => tab === 'usage' ? total(i.used) : tab === 'dev' || sort === 'size' ? i.size ?? 0 : 0;
+const weight = (i) => tab === 'usage' ? i.used.cost : tab === 'dev' || sort === 'size' ? i.size ?? 0 : 0;
 function row(i) {
   const b = el('button', 'row'), text = el('span'), name = el('div', 'name clip', i.name);
   b.type = 'button'; b.item = i;
@@ -803,16 +808,16 @@ function show(i) {
   const behind = i.section === 'plugins' && all.find((x) => x.section === 'usage' && x.source === BEHIND && x.name === i.name);
   const facts = el('dl');
   for (const [label, value, cls] of [
-    [L('출처', 'Source'), i.source], [{ projects: L('언어', 'Language'), startup: i.source === SERVICE ? L('실행', 'State') : L('실행 시점', 'Runs'), ports: L('포트', 'Ports'), env: L('상태', 'Status'), usage: L('합계', 'Total') }[i.section] ?? L('버전', 'Version'), i.version],
+    [L('출처', 'Source'), i.source], [{ projects: L('언어', 'Language'), startup: i.source === SERVICE ? L('실행', 'State') : L('실행 시점', 'Runs'), ports: L('포트', 'Ports'), env: L('상태', 'Status'), usage: L('비용', 'Cost') }[i.section] ?? L('버전', 'Version'), i.version],
     [L('용량', 'Size'), bytes(i.size)], [i.section === 'plugins' ? L('스킬 사용', 'Skill use') : L('사용', 'Use'), used && (used.count ? L(`${usage(used)}, 마지막 ${day(used.last)}`, `${usage(used)}, last on ${day(used.last)}`) : usage(used))],
     [L('연 날', 'Opened'), i.section === 'apps' && (i.running ? L('지금 실행 중', 'Running now') : i.opened ? `${day(i.opened)} (${ago(i.opened)})` : L('기록 없음', 'No record'))],
-    [L('설명 토큰', 'Description tokens'), i.tokens && L(`세션마다 약 ${i.tokens} (추정)`, `About ${i.tokens} per session (estimate)`)], [L('실제 사용', 'Actual use'), behind && L(`최근 7일 ${behind.version}`, `${behind.version} in the last 7 days`)],
-    ...(i.used ? [[L('새 입력', 'New input'), count(i.used.input)], [L('캐시 쓰기', 'Cache write'), count(i.used.write)], [L('캐시 읽기', 'Cache read'), count(i.used.read)], [L('출력', 'Output'), count(i.used.output)], [L('호출', 'Calls'), L(`${i.used.calls.toLocaleString(LOCALE)}회`, i.used.calls.toLocaleString(LOCALE))]] : []), [L('훅', 'Hooks'), i.hooks],
+    [L('설명 토큰', 'Description tokens'), i.tokens && L(`세션마다 약 ${i.tokens} (추정)`, `About ${i.tokens} per session (estimate)`)], [L('실제 사용', 'Actual use'), behind && L(`최근 7일 ${tokens(behind.used)}, ${behind.version}`, `${tokens(behind.used)}, ${behind.version} in the last 7 days`)],
+    ...(i.used ? [[L('토큰 합계', 'All tokens'), count(total(i.used))], [L('새 입력', 'New input'), count(i.used.input)], [L('캐시 쓰기', 'Cache write'), count(i.used.write)], [L('캐시 읽기', 'Cache read'), count(i.used.read)], [L('출력', 'Output'), count(i.used.output)], [L('호출', 'Calls'), L(`${i.used.calls.toLocaleString(LOCALE)}회`, i.used.calls.toLocaleString(LOCALE))]] : []), [L('훅', 'Hooks'), i.hooks],
     [{ apps: L('설치일', 'Installed'), ports: L('시작한 날', 'Started'), usage: L('마지막 사용', 'Last used') }[i.section] ?? L('수정일', 'Modified'), i.date], [L('상태', 'Status'), i.off && L('꺼짐', 'Off')], [L('위치', 'Location'), i.path, 'path'],
   ]) if (value) { const d = el('div'); d.append(el('dt', '', label), el('dd', cls, value)); facts.append(d); }
-  $('detail').replaceChildren(top, ...(i.icon ? [appIcon(i)] : []), el('h2', '', i.name), ...(i.detail && !i.used ? [el('p', 'text', i.detail)] : []), ...(i.used ? [columns(L('날짜별 토큰', 'Tokens by day'), byDay([i]))] : []), facts);
+  $('detail').replaceChildren(top, ...(i.icon ? [appIcon(i)] : []), el('h2', '', i.name), ...(i.detail && !i.used ? [el('p', 'text', i.detail)] : []), ...(i.used ? [columns(L('날짜별 비용', 'Cost by day'), byDay([i]))] : []), facts);
   if (i.hooks) $('detail').append(el('p', 'caption note', L('훅은 스킬을 부르지 않아도 자동으로 실행되며 사용 횟수에 들어가지 않습니다.', 'Hooks run on their own even if no skill is used, and are not counted as use.')));
-  if (i.used) $('detail').append(el('p', 'caption note', L('이 PC에 남은 기록을 더한 값입니다. 캐시 읽기는 새 입력보다 훨씬 싸므로 합계만으로 비용을 비교할 수 없습니다.', 'Added up from history kept on this PC. Cache reads cost far less than new input, so totals alone do not compare cost.')));
+  if (i.used) $('detail').append(el('p', 'caption note', L('이 PC에 남은 기록을 모델마다 다른 API 정가(2026년 12월 30일 기준)로 환산한 값입니다. 구독 요금제에서 실제로 청구되는 금액은 아닙니다.', 'History kept on this PC, converted at the API list price of each model (as of December 30, 2026). It is not what a subscription charges you.') + (i.used.unpriced ? L(` 가격을 모르는 호출 ${i.used.unpriced.toLocaleString(LOCALE)}회는 비용에서 뺐습니다.`, ` ${plural(i.used.unpriced, 'call')} with no known price left out of the cost.`) : '')));
   if (i.section === 'startup' && i.missing) $('detail').append(el('p', 'caption note', L('이 위치에 파일이 없습니다. 앱을 지우거나 옮긴 뒤 등록만 남았을 수 있습니다.', 'There is no file at this location. The app may have been removed or moved, leaving only this entry.')));
   if (i.section === 'apps' && !i.opened && !i.running) $('detail').append(el('p', 'caption note', L('자동으로 켜지거나 다른 앱이 부르는 앱은 실행 기록이 남지 않습니다. 쓰지 않는다는 뜻은 아닙니다.', 'Apps that start on their own or are opened by other apps leave no record. It does not mean the app is unused.')));
   if (i.note) $('detail').append(el('p', 'caption note', i.note));

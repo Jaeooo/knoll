@@ -43,9 +43,9 @@ pub struct Item {
     /// 사용량 화면의 토큰
     #[serde(skip_serializing_if = "Option::is_none")]
     pub used: Option<crate::usage::Tokens>,
-    /// (30분 단위 시각의 epoch 초, 토큰). 화면에서 현지 날짜로 묶는다.
+    /// (30분 단위 시각의 epoch 초, 달러). 화면에서 현지 날짜로 묶는다.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub when: Vec<(u64, u64)>,
+    pub when: Vec<(u64, f64)>,
     /// 여기서 정리할 수 없는 까닭
     pub note: &'static str,
 }

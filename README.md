@@ -69,9 +69,11 @@ The list is read from Windows each time.
 
 ## Usage
 
-The usage view adds up the tokens actually used in the last 7 days, by model and by project, from history kept on this PC. That history can be several GB, so it is read in the background when you start Knoll or refresh, and the last result is shown until the new one is ready. The view does not appear on a PC without such history.
+The usage view adds up the tokens actually used in the last 7 days and converts them to cost, by model and by project, from history kept on this PC. That history can be several GB, so it is read in the background when you start Knoll or refresh, and the last result is shown until the new one is ready. The view does not appear on a PC without such history.
 
 - Claude Code is read from `~/.claude/projects` and Codex from `~/.codex/sessions`. Locations moved with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are followed.
+- Cost is in US dollars, worked out for each call at the API list price of its model. It is not what a subscription charges you. It accounts for how long cache writes are kept, Claude's fast mode and the higher price of long prompts. It does not account for Codex's fast mode or web search fees.
+- Prices are built into the app, as of December 30, 2026. Models without a known price show `No price` and are left out of the cost.
 - Tokens that claude-mem used in the background are read separately from its database.
 - Use on the web or on other PCs, and conversations whose history was deleted, are not included. The totals do not match how fast a subscription limit goes down.
 - Description tokens in plugin details are the estimate given by `claude plugin details`.
@@ -119,4 +121,4 @@ The result is `target/release/knoll.exe`. The window uses tao and the interface 
 
 ### macOS
 
-There is code for macOS 14.5 and later, but it has only been type-checked from Windows. It has never been linked, run or tested on a Mac, so there is no Mac download. It is meant to cover apps, CLI packages, dev environments, projects, AI skills, plugins, MCP servers and token usage. Startup entries, open ports, environment variables, app icons and performance are Windows only. On a Mac, `sh mac/bundle.sh` should produce `target/Knoll.app`.
+There is code for macOS 14.5 and later. It has been built and opened on one Mac (macOS 27, Apple silicon), where the lists, sizes and token usage worked. Removing items has not been tried on a Mac, so there is no Mac download yet. It covers apps, CLI packages, dev environments, projects, AI skills, plugins, MCP servers and token usage. Startup entries, open ports, environment variables, app icons and performance are Windows only. On a Mac, `sh mac/bundle.sh` produces `target/Knoll.app`.
