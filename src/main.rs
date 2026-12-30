@@ -3,6 +3,7 @@
 mod actions;
 mod advice;
 mod collect;
+mod history;
 #[cfg(windows)]
 mod icons;
 #[cfg(windows)]
@@ -13,6 +14,8 @@ mod log;
 mod menu;
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod opened;
 mod parse;
 mod saved;
 #[cfg(windows)]
@@ -146,6 +149,10 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     let inventory = collect::collect(&roots);
                     *actions.lock().unwrap_or_else(|e| e.into_inner()) = inventory.actions();
                     send(format!("render({})", json(&inventory)));
+                    if let Some(folder) = &folder {
+                        history::settle(folder, &inventory);
+                        send(format!("cleaned({})", json(&history::list(folder))));
+                    }
                     let mut all = HashMap::new();
                     let plugins = thread::scope(|s| {
                         let plugins = s.spawn(|| {
@@ -210,14 +217,36 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                         saved::save_usage(&folder, &items);
                     }
                 });
-            } else if let Some(id) = request.body().strip_prefix("act:").and_then(|id| id.parse::<u64>().ok()) {
+            } else if let Some(at) = request.body().strip_prefix("undo:").and_then(|at| at.parse::<u64>().ok()) {
+                guarded(send, move |send| {
+                    let Some(folder) = log::folder() else { return };
+                    let result = history::restore(&folder, at);
+                    send(format!("cleaned({})", json(&history::list(&folder))));
+                    send(format!("undone({})", json(&result.err())));
+                });
+            } else if let Some(ids) = request.body().strip_prefix("act:").and_then(|ids| ids.split(',').map(|id| id.parse::<u64>().ok()).collect::<Option<Vec<_>>>()) {
                 guarded(send, move |send| {
                     // 꺼내면서 지워 같은 동작이 두 번 실행되지 않게 한다.
-                    let action: Option<actions::Action> = actions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-                    let result = action.map_or(Err(tr("목록이 바뀌었습니다. 다시 읽어 주세요.", "The list has changed. Please refresh.").into()), |a| {
-                        let _paused = collect::pause_sizes();
-                        a.execute()
-                    });
+                    let picked: Vec<Option<(actions::Action, history::Done)>> = {
+                        let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
+                        ids.iter().map(|id| actions.remove(id)).collect()
+                    };
+                    let sizes = known.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let several = picked.len() > 1;
+                    let _paused = collect::pause_sizes();
+                    // 하나가 실패해도 나머지는 마저 한다.
+                    let errors: Vec<String> = picked.into_iter().filter_map(|picked| {
+                        let Some((action, done)) = picked else { return Some(tr("목록이 바뀌었습니다. 다시 읽어 주세요.", "The list has changed. Please refresh.").into()) };
+                        if let Err(e) = action.execute() {
+                            return Some(if several { format!("{}: {e}", done.name) } else { e });
+                        }
+                        if let Some(folder) = log::folder() {
+                            let size = done.size.or_else(|| sizes.as_ref()?.sizes.get(&done.path).copied());
+                            history::add(&folder, history::Done { at: history::now(), size, ..done });
+                        }
+                        None
+                    }).collect();
+                    let result = if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) };
                     send(format!("done({})", json(&result.err())));
                 });
             }

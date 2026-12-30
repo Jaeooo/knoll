@@ -15,6 +15,7 @@ pub fn save(folder: &Path, inventory: &Inventory, sizes: &HashMap<String, u64>, 
     for item in list["sections"].as_array_mut().into_iter().flatten().filter_map(|s| s["items"].as_array_mut()).flatten() {
         // 동작의 번호는 실행할 때마다 새로 매기므로, 남겨 두면 다른 항목을 지울 수 있다.
         item["actions"] = json!([]);
+        item["running"] = false.into();
     }
     list["warnings"] = json!([]);
     write(folder, "list", &json!({ "version": version(), "list": list, "sizes": sizes, "plugins": plugins }));
@@ -25,7 +26,7 @@ pub fn save_usage(folder: &Path, items: &[Item]) {
 }
 
 /// 쓰다가 꺼져도 반쯤 쓴 파일이 남지 않게 이름을 바꿔 넣는다.
-fn write(folder: &Path, name: &str, value: &Value) {
+pub fn write(folder: &Path, name: &str, value: &Value) {
     let new = folder.join(format!("{name}.new"));
     let _ = fs::create_dir_all(folder);
     if fs::write(&new, value.to_string()).is_ok() {
@@ -56,7 +57,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("knoll-saved-{}", std::process::id()));
         let item = Item { name: "도구".into(), actions: Action::run("제거", "npm", &["uninstall"], "x").into_iter().collect(), ..Default::default() };
         assert_eq!(item.actions.len(), 1);
-        let list = Inventory { host: "PC".into(), sections: vec![Section { id: "packages", label: "CLI", items: vec![item] }], warnings: vec!["경고".into()], advisers: vec![] };
+        let list = Inventory { host: "PC".into(), sections: vec![Section { id: "packages", label: "CLI", items: vec![item] }], warnings: vec!["경고".into()], advisers: vec![], partial: vec![] };
         save(&folder, &list, &HashMap::from([("a".into(), 3)]), &HashMap::new());
         save_usage(&folder, &[Item { name: "opus".into(), ..Default::default() }]);
         let found = load(&folder);

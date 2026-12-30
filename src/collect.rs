@@ -1,5 +1,6 @@
 use crate::lang::{tr, trf};
 use crate::actions::{Action, Kind};
+use crate::history::{Done, what};
 use crate::parse::{frontmatter, name_version, plugin_details, remote_label, version_in};
 #[cfg(windows)]
 use crate::parse::install_date;
@@ -26,6 +27,11 @@ pub struct Item {
     pub off: bool,
     /// 등록은 남았는데 실행 파일이 없는 자동 실행
     pub missing: bool,
+    /// 앱을 마지막으로 연 때(epoch 밀리초). 기록이 없으면 None이며 쓰지 않았다는 뜻은 아니다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened: Option<u64>,
+    /// 앱의 폴더에 든 프로그램이 지금 실행 중이다.
+    pub running: bool,
     /// PNG data URL. 앱에만 있다.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub icon: String,
@@ -64,12 +70,21 @@ pub struct Inventory {
     pub warnings: Vec<String>,
     /// 정리할 것을 물어볼 수 있는 AI 도구
     pub advisers: Vec<&'static str>,
+    /// 다 읽지 못한 분류. 없는 항목을 지워진 것으로 보면 안 된다.
+    #[serde(skip)]
+    pub partial: Vec<&'static str>,
 }
 
 impl Inventory {
-    pub fn actions(&self) -> HashMap<u64, Action> {
-        let items = self.sections.iter().flat_map(|s| &s.items);
-        items.flat_map(|i| &i.actions).map(|a| (a.id, a.clone())).collect()
+    /// 동작의 번호와, 끝낸 뒤 남길 기록
+    pub fn actions(&self) -> HashMap<u64, (Action, Done)> {
+        let items = self.sections.iter().flat_map(|s| s.items.iter().map(|i| (s.id, i)));
+        let each = items.flat_map(|(section, i)| i.actions.iter().map(move |a| (section, i, a)));
+        each.map(|(section, i, a)| {
+            let done = Done { at: 0, section: section.into(), name: i.name.clone(), path: i.path.clone(), size: i.size, what: what(a).into(), restored: false };
+            (a.id, (a.clone(), done))
+        })
+        .collect()
     }
 }
 
@@ -97,6 +112,9 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
         let projects = projects(std::iter::once(&home).chain(extra_roots));
         (joined(apps.join(), tr("앱", "Apps"), &mut warnings), joined(packages.join(), tr("CLI 패키지", "CLI packages"), &mut warnings), joined(runtimes.join(), tr("런타임", "Runtime"), &mut warnings), projects)
     });
+    let mut partial = vec![];
+    partial.extend((!apps.warnings.is_empty()).then_some("apps"));
+    partial.extend((!packages.warnings.is_empty()).then_some("packages"));
     warnings.extend(apps.warnings);
     warnings.extend(packages.warnings);
     #[cfg(windows)]
@@ -131,7 +149,10 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
         ],
         warnings,
         advisers: crate::advice::tools(),
+        partial,
     };
+    // 통째로 실패한 분류는 비어 있다.
+    inventory.partial.extend(inventory.sections.iter().filter(|s| s.items.is_empty()).map(|s| s.id));
     // 기록이 커서 사용량 화면을 열 때 읽는다.
     if crate::usage::available(&home) {
         inventory.sections.push(section("usage", tr("사용량", "Usage"), vec![]));
@@ -352,7 +373,7 @@ fn apps() -> Result<Found, String> {
             if seen.insert((name.clone(), version.clone())) {
                 let text = |key: &str| app[key].as_str().unwrap_or_default();
                 let icon = icons.file_icon(text("icon")).or_else(|| icons.start_menu_icon(text("appId")));
-                items.push(Item {
+                items.push((Item {
                     name,
                     version,
                     icon: icon.unwrap_or_default(),
@@ -364,10 +385,12 @@ fn apps() -> Result<Found, String> {
                     size: app["size"].as_u64().filter(|s| *s > 0),
                     actions: vec![uninstall(&app["uninstall"])],
                     ..Default::default()
-                });
+                }, string(&app["appId"])));
             }
         }
     }
+    crate::opened::Opened::read().fill(&mut items);
+    let items = items.into_iter().map(|(item, _)| item).collect();
     let error = string(&found["storeError"]);
     let mut dev = vec![];
     let wsl_version = string(&found["wslVersion"]);

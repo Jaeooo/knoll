@@ -100,6 +100,14 @@ pub fn plugin_details(output: &str) -> (String, String) {
     (tokens.into(), hooks.split("  ").next().unwrap_or_default().into())
 }
 
+/// "이름 1.2.3"에서 끝의 버전을 뗀다.
+pub fn without_version(name: &str) -> &str {
+    let Some((start, last)) = name.trim_end().rsplit_once(char::is_whitespace) else { return name };
+    let number = last.strip_prefix('v').unwrap_or(last);
+    let version = number.starts_with(|c: char| c.is_ascii_digit()) && number.chars().all(|c| c.is_ascii_digit() || c == '.');
+    if version { start.trim_end() } else { name }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +155,10 @@ mod tests {
         assert_eq!(read("git|2.50.0").as_deref(), Some("git@2.50.0"));
         assert_eq!(read("- paper-search"), None);
         assert_eq!(read("    rg.exe"), None);
+    }
+
+    #[test]
+    fn versions_leave_the_name() {
+        assert_eq!((without_version("node.js 24.1"), without_version("7-zip 24 beta"), without_version("app v2")), ("node.js", "7-zip 24 beta", "app"));
     }
 }

@@ -1,5 +1,6 @@
 //! 설치된 앱, 자동 실행, 포트, 환경변수를 Windows API로 읽는다. 해석은 collect와 system이 한다.
 use crate::lang::{tr, trf};
+use crate::parse::without_version;
 use crate::perf::sample::each_process;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -290,6 +291,20 @@ fn services() -> Result<Vec<Value>> {
     Ok(found)
 }
 
+/// 1601년부터의 100ns를 1970년부터의 ms로 바꾼다. 비어 있으면 0이다.
+pub fn filetime(value: u64) -> u64 {
+    (value / 10_000).saturating_sub(11_644_473_600_000)
+}
+
+/// 지금 실행 중인 프로그램의 경로(소문자)
+pub fn running_programs() -> Vec<String> {
+    let mut found = BTreeSet::new();
+    each_process(|id, _, _| {
+        found.insert(process(id as u32).0.to_lowercase());
+    });
+    found.into_iter().filter(|p| !p.is_empty()).collect()
+}
+
 fn ports() -> Vec<Value> {
     // 프로세스 번호마다 포트와 외부 공개 여부
     let mut owners: HashMap<u32, (BTreeSet<u16>, bool)> = HashMap::new();
@@ -557,14 +572,6 @@ fn app_folder(location: &str, uninstall: &str, icon: &str) -> String {
     if full && !lower.starts_with(&windows_folder()) && icon.starts_with(&format!(r"{lower}\")) { folder.into() } else { String::new() }
 }
 
-/// "이름 1.2.3"에서 끝의 버전을 뗀다.
-fn without_version(name: &str) -> &str {
-    let Some((start, last)) = name.trim_end().rsplit_once(char::is_whitespace) else { return name };
-    let number = last.strip_prefix('v').unwrap_or(last);
-    let version = number.starts_with(|c: char| c.is_ascii_digit()) && number.chars().all(|c| c.is_ascii_digit() || c == '.');
-    if version { start.trim_end() } else { name }
-}
-
 /// 프로그램이 스스로 밝힌 이름
 fn label(exe: &str) -> String {
     // 네트워크 경로를 열면 다른 컴퓨터에 접속하게 되므로 건너뛴다.
@@ -607,7 +614,7 @@ fn shortcut_target(file: &Path) -> Result<String> {
     Ok(wide(&path))
 }
 
-fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+pub fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     // SAFETY: 받은 글은 한 번 해제한다.
     unsafe {
         let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
@@ -667,7 +674,6 @@ mod tests {
         assert_eq!(app_folder("", r#""C:\Apps\X\unins000.exe""#, r"C:\Other\x.ico"), "");
         assert_eq!(app_folder("", r"C:\Windows\System32\x.exe", r"C:\Windows\System32\x.exe"), "");
         assert_eq!(app_folder("", "MsiExec.exe /X{0}", ""), "");
-        assert_eq!((without_version("node.js 24.1"), without_version("7-zip 24 beta"), without_version("app v2")), ("node.js", "7-zip 24 beta", "app"));
     }
 
     #[test]
