@@ -4,7 +4,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "0 3 * * 1" # 코드가 그대로여도 의존성에 새 취약점이 알려질 수 있다.
+    - cron: "0 3 * * 1" # New vulnerabilities in dependencies can be published even when the code has not changed.
 permissions:
   contents: read
 env:

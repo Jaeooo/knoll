@@ -1,25 +1,25 @@
-//! 화면에 나오는 글의 언어. 시스템의 표시 언어가 한국어이면 한국어, 아니면 영어이다.
+//! The language of on-screen text. Korean if the system display language is Korean, otherwise English.
 use std::sync::OnceLock;
 
 pub fn english() -> bool {
     static ENGLISH: OnceLock<bool> = OnceLock::new();
-    // 시험은 어느 PC에서나 같은 글을 비교한다.
+    // Tests compare the same text on every PC.
     !cfg!(test) && *ENGLISH.get_or_init(|| std::env::var("KNOLL_LANG").map_or_else(|_| !system_is_korean(), |lang| lang != "ko"))
 }
 
 #[cfg(windows)]
 fn system_is_korean() -> bool {
-    // SAFETY: 인수가 없고 값만 돌려준다. 아래 10비트가 언어이고 0x12가 한국어이다.
+    // SAFETY: takes no arguments and only returns a value. The low 10 bits are the language, and 0x12 is Korean.
     unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x12 }
 }
 
-/// Finder에서 연 앱에는 LANG이 없으므로 시스템 설정의 언어 순서를 읽는다.
+/// An app opened from Finder has no LANG, so read the language order from the system settings.
 #[cfg(target_os = "macos")]
 fn system_is_korean() -> bool {
     crate::collect::run("/usr/bin/defaults", &["read", "-g", "AppleLanguages"]).is_ok_and(|list| first_is_korean(&list))
 }
 
-/// `( "ko-KR", "en-US" )`처럼 나온다.
+/// Printed like `( "ko-KR", "en-US" )`.
 #[cfg(any(test, target_os = "macos"))]
 fn first_is_korean(list: &str) -> bool {
     list.trim_start_matches(|c: char| !c.is_ascii_alphabetic()).starts_with("ko")
@@ -34,7 +34,7 @@ pub fn tr(korean: &'static str, english: &'static str) -> &'static str {
     if self::english() { english } else { korean }
 }
 
-/// 값을 끼워 넣는 글. format!처럼 쓴다.
+/// Text with values filled in. Used like format!.
 macro_rules! trf {
     ($korean:literal, $english:literal $(, $value:expr)* $(,)?) => {
         if $crate::lang::english() { format!($english $(, $value)*) } else { format!($korean $(, $value)*) }
@@ -52,7 +52,7 @@ mod tests {
 
     const PAGE: &str = include_str!("page.html");
 
-    /// 화면은 Rust가 보낸 글을 보고 동작을 고른다. 한쪽만 고치면 여기서 걸린다.
+    /// The page chooses what to do from text sent by Rust. If only one side is changed, this catches it.
     #[test]
     fn page_and_rust_share_the_compared_text() {
         let rust = [include_str!("collect.rs"), include_str!("system.rs"), include_str!("usage.rs"), include_str!("perf/store.rs")].concat();
@@ -81,7 +81,7 @@ mod tests {
             if code.starts_with("//") || code.starts_with("/*") || code.contains("data-en") {
                 continue;
             }
-            // L( 바로 뒤의 첫 문자열이 한국어 자리이다.
+            // The first string right after L( is the Korean one.
             let mut pieces = code.split("L(");
             let outside = pieces.next().is_some_and(korean)
                 || pieces.any(|p| {

@@ -1,11 +1,11 @@
-//! 마지막으로 읽은 목록과 사용량. 창을 열면 먼저 보여 주고, 새로 읽은 목록이 오면 바꾼다.
+//! The last list and usage that were read. Shown first when the window opens, then replaced when the new list arrives.
 use crate::lang::tr;
 use crate::collect::{Inventory, Item};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::{fs, path::Path};
 
-/// 다른 버전이나 다른 언어로 남긴 목록을 가려내는 표시
+/// A mark that tells apart lists saved by another version or in another language
 fn version() -> String {
     format!("{} {}", env!("CARGO_PKG_VERSION"), tr("ko", "en"))
 }
@@ -13,7 +13,7 @@ fn version() -> String {
 pub fn save(folder: &Path, inventory: &Inventory, sizes: &HashMap<String, u64>, plugins: &HashMap<String, (String, String)>) {
     let mut list = json!(inventory);
     for item in list["sections"].as_array_mut().into_iter().flatten().filter_map(|s| s["items"].as_array_mut()).flatten() {
-        // 동작의 번호는 실행할 때마다 새로 매기므로, 남겨 두면 다른 항목을 지울 수 있다.
+        // Action numbers are assigned anew on every run, so keeping them could delete a different item.
         item["actions"] = json!([]);
         item["running"] = false.into();
     }
@@ -25,7 +25,7 @@ pub fn save_usage(folder: &Path, items: &[Item]) {
     write(folder, "usage", &json!({ "version": version(), "items": items }));
 }
 
-/// 쓰다가 꺼져도 반쯤 쓴 파일이 남지 않게 이름을 바꿔 넣는다.
+/// Writes to another name and renames it, so that being cut off leaves no half-written file.
 pub fn write(folder: &Path, name: &str, value: &Value) {
     let new = folder.join(format!("{name}.new"));
     let _ = fs::create_dir_all(folder);
@@ -34,7 +34,7 @@ pub fn write(folder: &Path, name: &str, value: &Value) {
     }
 }
 
-/// 다른 버전이 남긴 파일은 모양이 다를 수 있어 쓰지 않는다.
+/// A file left by another version may have a different shape, so it is not used.
 fn read(folder: &Path, name: &str) -> Option<Value> {
     let saved: Value = serde_json::from_slice(&fs::read(folder.join(format!("{name}.json"))).ok()?).ok()?;
     (saved["version"] == version()).then_some(saved)

@@ -26,7 +26,7 @@ lto = true
 codegen-units = 1
 strip = true
 
-# macOS에는 SQLite가 들어 있어 따로 넣지 않는다. 메뉴가 없으면 창에서 복사와 종료 단축키가 듣지 않는다.
+# macOS ships with SQLite, so it is not bundled. Without a menu, the copy and quit shortcuts do not work in the window.
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22", default-features = false }
 

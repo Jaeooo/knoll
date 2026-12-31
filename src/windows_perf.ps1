@@ -1,4 +1,4 @@
-# 앞에 $since(epoch 초)를 붙여 실행한다. 그 뒤의 사건과 지금 설치된 것의 버전을 돌려준다.
+# Run with $since (epoch seconds) prepended. Returns the events after it and the versions of what is installed now.
 $ProgressPreference = $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $from = [DateTimeOffset]::FromUnixTimeSeconds($since).LocalDateTime
@@ -18,7 +18,7 @@ Add-Events 'disk' 'System' 'disk' @(7, 51, 153)
 Add-Events 'throttle' 'System' 'Microsoft-Windows-Kernel-Processor-Power' 37
 Add-Events 'update' 'System' 'Microsoft-Windows-WindowsUpdateClient' 19 -named
 
-# 관리자 권한이 필요할 수 있어 읽지 못하면 비워 둔다.
+# This may need administrator rights, so leave it empty if it cannot be read.
 $stability = @(Get-CimInstance Win32_ReliabilityStabilityMetrics | ForEach-Object { @{ at = [DateTimeOffset]::new($_.EndMeasurementDate).ToUnixTimeSeconds(); value = $_.SystemStabilityIndex } })
 $drivers = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -and $_.DriverProviderName -and $_.DriverProviderName -ne 'Microsoft' } |
   ForEach-Object { @{ name = "$($_.DeviceName)"; version = "$($_.DriverVersion)" } })

@@ -44,8 +44,8 @@ fn main() {
     #[cfg(windows)]
     {
         use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
-        // 실행 중에 이름만으로 부르는 DLL도 System32에서만 찾는다.
-        // SAFETY: 다른 스레드가 생기기 전에 이 프로세스의 검색 순서만 바꾼다.
+        // DLLs loaded by bare name while running are also searched for in System32 only.
+        // SAFETY: changes only this process's search order, before any other thread exists.
         let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
     }
     log::start();
@@ -54,7 +54,7 @@ fn main() {
         let seconds = env::args().nth(2).and_then(|s| s.parse().ok()).filter(|s| *s > 0).unwrap_or(60);
         return perf::collect(std::time::Duration::from_secs(seconds));
     }
-    // 설치 프로그램이 앱을 지우기 전에 부른다.
+    // The installer calls this before removing the app.
     #[cfg(windows)]
     if env::args().nth(1).as_deref() == Some("--uninstall") {
         std::process::exit(perf::remove().is_err().into());
@@ -75,7 +75,7 @@ fn main() {
     }
 }
 
-/// 오래 걸리는 일을 따로 돌린다. 도중에 멈춰도 화면이 끝없이 기다리지 않게 알린다.
+/// Runs slow work on its own thread. If it panics, tells the page so that it does not wait forever.
 fn guarded<S: Fn(String) + Send + Sync + 'static>(send: S, work: impl FnOnce(&S) + Send + 'static) {
     thread::spawn(move || {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&send))).is_err() {
@@ -85,10 +85,10 @@ fn guarded<S: Fn(String) + Send + Sync + 'static>(send: S, work: impl FnOnce(&S)
 }
 
 fn json(value: &impl serde::Serialize) -> String {
-    serde_json::to_string(value).expect("목록은 항상 JSON으로 바꿀 수 있다")
+    serde_json::to_string(value).expect("a list always converts to JSON")
 }
 
-/// 화면은 html의 lang을 보고 언어를 고른다. Mac에서는 휴지통의 영어 이름과 기록 파일의 자리가 다르다.
+/// The page picks its language from the html lang. On a Mac, the English name of the trash and the location of the record files differ.
 fn page(english: bool, mac: bool) -> String {
     let mut page = PAGE.to_string();
     if english {
@@ -113,7 +113,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     let builder = {
         use tao::{platform::windows::IconExtWindows, window::Icon};
-        builder.with_window_icon(Icon::from_resource(1, None).ok()) // build.rs가 넣은 아이콘
+        builder.with_window_icon(Icon::from_resource(1, None).ok()) // The icon added by build.rs
     };
     let window = builder.build(&event_loop)?;
     #[cfg(windows)]
@@ -122,7 +122,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let proxy = event_loop.create_proxy();
     let actions = Arc::new(Mutex::new(HashMap::new()));
     let known: Arc<Mutex<Option<Arc<advice::Known>>>> = Arc::default();
-    // 지정하지 않으면 실행 파일 옆에 데이터 폴더가 생긴다.
+    // Without this, a data folder appears next to the executable.
     let mut context = WebContext::new(log::folder());
     let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_background_color(background)
@@ -131,9 +131,9 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                 "/font.woff2" => ("font/woff2", include_bytes!("../assets/PretendardVariable.woff2").as_slice().into()),
                 _ => ("text/html; charset=utf-8", page(lang::english(), cfg!(target_os = "macos")).into_bytes().into()),
             };
-            Response::builder().header("Content-Type", kind).body(body).expect("고정된 헤더라 실패하지 않는다")
+            Response::builder().header("Content-Type", kind).body(body).expect("the headers are fixed, so this cannot fail")
         })
-        // 화면은 실행 파일에 든 것만 띄운다. Windows에서는 app:이 http://app.localhost로 바뀐다.
+        // Shows only the page inside the executable. On Windows, app: becomes http://app.localhost.
         .with_navigation_handler(|url| url.starts_with("app://localhost/") || url.starts_with("http://app.localhost/"))
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_url("app://localhost/")
@@ -146,7 +146,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
             if request.body() == "scan" {
                 guarded(send, move |send| {
                     let folder = log::folder();
-                    // 창을 열고 처음 읽을 때만 보여 준다. 다시 읽을 때는 화면에 이미 목록이 있다.
+                    // Shown only for the first read after the window opens. On later reads the page already has a list.
                     if !OPENED.swap(true, Ordering::Relaxed)
                         && let Some(saved) = folder.as_deref().and_then(saved::load)
                     {
@@ -191,7 +191,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                         if let Some(at) = command.strip_prefix(":moment:").and_then(|t| t.parse::<i64>().ok()) {
                             return send(format!("perfMoment({at}, {})", json(&perf::moment(at))));
                         }
-                        // 이름이 없으면 기록을 읽어 달라는 뜻이다.
+                        // Without a name, this is a request to read the history.
                         if let Some(name) = command.strip_prefix(':') {
                             send(format!("perfDone({})", json(&perf::command(name).err())));
                         }
@@ -204,7 +204,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     let (performance, moment) = (perf::view(), request.moment.map_or(serde_json::Value::Null, perf::moment));
                     #[cfg(not(windows))]
                     let (performance, moment) = (serde_json::Value::Null, serde_json::Value::Null);
-                    // 답을 기다리는 동안 새 목록을 넣을 수 있게 잠금은 바로 푼다.
+                    // Release the lock right away, so that a new list can be stored while waiting for the answer.
                     let list = known.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let Some(list) = list else {
                         return send(format!("advised(null, {})", json(&tr("목록을 다 읽은 뒤에 다시 눌러 주세요.", "Try again once the list has been read."))));
@@ -239,7 +239,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                 });
             } else if let Some(ids) = request.body().strip_prefix("act:").and_then(|ids| ids.split(',').map(|id| id.parse::<u64>().ok()).collect::<Option<Vec<_>>>()) {
                 guarded(send, move |send| {
-                    // 꺼내면서 지워 같은 동작이 두 번 실행되지 않게 한다.
+                    // Take it out of the map, so that the same action cannot run twice.
                     let picked: Vec<Option<(actions::Action, history::Done)>> = {
                         let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
                         ids.iter().map(|id| actions.remove(id)).collect()
@@ -247,7 +247,7 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     let sizes = known.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let several = picked.len() > 1;
                     let _paused = collect::pause_sizes();
-                    // 하나가 실패해도 나머지는 마저 한다.
+                    // If one fails, still do the rest.
                     let errors: Vec<String> = picked.into_iter().filter_map(|picked| {
                         let Some((action, done)) = picked.filter(|(a, _)| !several || history::what(a) != "uninstall") else { return Some(tr("목록이 바뀌었습니다. 다시 읽어 주세요.", "The list has changed. Please refresh.").into()) };
                         if let Err(e) = action.execute() {
@@ -280,16 +280,16 @@ fn open_window(roots: Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     })
 }
 
-/// 제목 줄과 테두리에 Windows 강조색 대신 page.html의 --chrome, --ink, --control-line을 칠한다.
+/// Paints the title bar and border with --chrome, --ink and --control-line from page.html instead of the Windows accent color.
 #[cfg(windows)]
 fn paint_frame(window: &tao::window::Window, theme: Theme) {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::{Foundation::HWND, Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute}};
-    // 색은 0xBBGGRR 순서다.
+    // Colors are in 0xBBGGRR order.
     let (chrome, ink, line): (u32, u32, u32) =
         if theme == Theme::Dark { (0x1c1c1c, 0xf2f2f2, 0x333333) } else { (0xf2f2f2, 0x111111, 0xd4d4d4) };
     for (attribute, color) in [(DWMWA_CAPTION_COLOR, chrome), (DWMWA_TEXT_COLOR, ink), (DWMWA_BORDER_COLOR, line)] {
-        // SAFETY: 창은 살아 있고 color는 호출이 끝날 때까지 유효하다. Windows 10은 이 속성이 없어 실패하며 기본색으로 남는다.
+        // SAFETY: the window is alive and color is valid until the call ends. Windows 10 lacks this attribute, so the call fails and the default color stays.
         let _ = unsafe { DwmSetWindowAttribute(HWND(window.hwnd() as _), attribute, (&raw const color).cast(), 4) };
     }
 }
@@ -297,14 +297,14 @@ fn paint_frame(window: &tao::window::Window, theme: Theme) {
 #[cfg(windows)]
 fn show_error(message: &str) {
     use windows::{Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW}, core::{HSTRING, w}};
-    // SAFETY: 두 문자열은 호출이 끝날 때까지 살아 있다.
+    // SAFETY: both strings live until the call ends.
     unsafe { MessageBoxW(None, &HSTRING::from(message), w!("Knoll"), MB_ICONERROR) };
 }
 
 #[cfg(not(windows))]
 fn show_error(message: &str) {
     eprintln!("{message}");
-    // Finder에서 열면 표준 오류가 보이지 않는다.
+    // Standard error is not visible when opened from Finder.
     #[cfg(target_os = "macos")]
     let _ = collect::run("/usr/bin/osascript", &["-e", "on run argv", "-e", "display alert \"Knoll\" message (item 1 of argv)", "-e", "end run", message]);
 }

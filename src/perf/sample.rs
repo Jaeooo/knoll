@@ -1,4 +1,4 @@
-//! 지금 상태를 한 번 재는 코드. 1분마다 부르므로 다른 프로그램을 띄우지 않고 Windows 함수만 쓴다.
+//! Measures the current state once. It runs every minute, so it uses only Windows functions and starts no other program.
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 use windows::Wdk::Graphics::Direct3D::*;
@@ -7,10 +7,10 @@ use windows::Win32::Foundation::STATUS_INFO_LENGTH_MISMATCH;
 use windows::Win32::System::Performance::*;
 use windows::core::PCWSTR;
 
-/// 값을 읽지 못하면 None이다. 순서는 COLUMNS와 같다.
+/// None if the value could not be read. The order matches COLUMNS.
 pub type Sample = [Option<f64>; COLUMNS.len()];
 
-/// 1분 값의 열. 앞의 COUNTERS.len()개는 Windows 성능 카운터에서, 나머지는 GPU에서 읽는다.
+/// Columns of the 1-minute values. The first COUNTERS.len() come from Windows performance counters, the rest from the GPU.
 pub const COLUMNS: [&str; 12] =
     ["cpu", "clock", "limit_pct", "queue", "free_mb", "commit_pct", "disk_ms", "disk_queue", "disk_free_mb", "gpu_temp", "gpu_fan", "gpu_power"];
 pub const CPU: usize = 0;
@@ -25,11 +25,11 @@ const COUNTERS: [(&str, f64); 9] = [
     (r"\Memory\% Committed Bytes In Use", 1.0),
     (r"\PhysicalDisk(_Total)\Avg. Disk sec/Transfer", 1000.0),
     (r"\PhysicalDisk(_Total)\Avg. Disk Queue Length", 1.0),
-    // Windows가 든 드라이브만 본다. Counters::new가 글자를 채운다.
+    // Looks only at the drive that holds Windows. Counters::new fills in the letter.
     (r"\LogicalDisk({drive})\Free Megabytes", 1.0),
 ];
 
-/// 앞서 읽은 때부터 지금까지의 평균을 돌려주는 카운터 묶음
+/// A set of counters that returns averages since the previous read
 pub struct Counters {
     query: PDH_HQUERY,
     counters: Vec<Option<PDH_HCOUNTER>>,
@@ -39,7 +39,7 @@ impl Counters {
     pub fn new() -> Option<Self> {
         let drive = std::env::var("SystemDrive").unwrap_or("C:".into());
         let mut query = PDH_HQUERY::default();
-        // SAFETY: 나가는 포인터는 모두 이 함수의 살아 있는 변수이다. 카운터 이름은 언어와 상관없는 영어 이름이다.
+        // SAFETY: every out pointer is a live variable in this function. Counter names are the English ones, which work in any language.
         unsafe {
             if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
                 return None;
@@ -56,10 +56,10 @@ impl Counters {
     }
 
     pub fn read(&mut self) -> Vec<Option<f64>> {
-        // SAFETY: query와 counter는 Drop 전까지 유효하다.
+        // SAFETY: query and counter are valid until Drop.
         unsafe {
             PdhCollectQueryData(self.query);
-            // 0x8000은 PDH_FMT_NOCAP100이다. 없으면 기본 클럭을 넘는 값이 100에서 잘린다.
+            // 0x8000 is PDH_FMT_NOCAP100. Without it, values above the base clock are cut off at 100.
             let read = |(counter, (_, scale)): (&Option<PDH_HCOUNTER>, &(&str, f64))| {
                 let mut value = PDH_FMT_COUNTERVALUE::default();
                 let format = PDH_FMT(PDH_FMT_DOUBLE.0 | 0x8000);
@@ -70,7 +70,7 @@ impl Counters {
     }
 
     pub fn sample(&mut self, on_battery: bool) -> Sample {
-        // 배터리로 쓸 때 물으면 쉬던 외장 GPU를 깨울 수 있다.
+        // Asking while on battery can wake a sleeping discrete GPU.
         let gpu = if on_battery { [None; 3] } else { gpu() };
         let mut values = self.read().into_iter().chain(gpu);
         std::array::from_fn(|_| values.next().flatten())
@@ -79,16 +79,16 @@ impl Counters {
 
 impl Drop for Counters {
     fn drop(&mut self) {
-        // SAFETY: new에서 연 query를 한 번만 닫는다.
+        // SAFETY: closes the query opened in new exactly once.
         unsafe { PdhCloseQuery(self.query) };
     }
 }
 
-/// 가장 뜨거운 GPU의 온도(°C), 팬(RPM), 전력(한도의 %). 작업 관리자와 같은 자리에서 읽어 제조사를 가리지 않는다.
+/// Temperature (°C), fan (RPM) and power (% of the limit) of the hottest GPU. Read from the same place as Task Manager, so it works for any vendor.
 fn gpu() -> [Option<f64>; 3] {
     let mut list = D3DKMT_ENUMADAPTERS::default();
     let mut found = [None; 3];
-    // SAFETY: 구조체는 호출이 끝날 때까지 살아 있고, 크기를 함께 넘긴다. 연 어댑터는 모두 닫는다.
+    // SAFETY: the structs live until the call ends, and their sizes are passed along. Every opened adapter is closed.
     unsafe {
         if D3DKMTEnumAdapters(&mut list).is_err() {
             return found;
@@ -102,7 +102,7 @@ fn gpu() -> [Option<f64>; 3] {
                 PrivateDriverDataSize: size_of::<D3DKMT_ADAPTER_PERFDATA>() as u32,
             };
             let temperature = if D3DKMTQueryAdapterInfo(&mut ask).is_ok() { f64::from(data.Temperature) / 10.0 } else { 0.0 };
-            // 온도를 알리지 않는 드라이버는 0을 돌려준다.
+            // A driver that does not report temperature returns 0.
             if temperature > 0.0 && temperature < 150.0 && found[0].is_none_or(|t| temperature > t) {
                 found = [Some(temperature), Some(f64::from(data.FanRPM)), Some(f64::from(data.Power) / 10.0)];
             }
@@ -112,19 +112,19 @@ fn gpu() -> [Option<f64>; 3] {
     found
 }
 
-// ---- 프로세스
+// ---- Processes
 
-/// 이름이 같은 프로세스를 더한 값
+/// Totals of the processes with the same name
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Process {
-    /// PC 전체 CPU의 %
+    /// % of the whole PC's CPU
     pub cpu: f64,
     pub memory_mb: f64,
-    /// 초당 KB. 디스크 말고도 프로그램이 읽고 쓴 것이 모두 들어 있다.
+    /// KB per second. Includes everything the program read and wrote, not only on disk.
     pub io_kb: f64,
 }
 
-/// 프로세스마다 번호와 시작 시각으로 구분한 누적 (CPU 100ns, 읽고 쓴 바이트)
+/// Running totals of (CPU in 100ns, bytes read and written) for each process, identified by ID and start time
 type Totals = HashMap<(usize, i64), (i64, i64)>;
 
 pub struct Processes {
@@ -132,7 +132,7 @@ pub struct Processes {
     at: SystemTime,
 }
 
-/// SYSTEM_PROCESS_INFORMATION의 64비트 배치. windows 크레이트의 정의는 필요한 칸을 가린다.
+/// The 64-bit layout of SYSTEM_PROCESS_INFORMATION. The windows crate's definition hides fields we need.
 #[repr(C)]
 struct Entry {
     next: u32,
@@ -156,14 +156,14 @@ struct Entry {
 }
 const _: () = assert!(size_of::<Entry>() == 256 && std::mem::offset_of!(Entry, read) == 232);
 
-/// 실행 중인 프로세스의 (번호, 이름, 시작 시각)
+/// (ID, name, start time) of the running processes
 pub fn each_process(mut visit: impl FnMut(usize, &str, i64)) {
     entries(|entry, name| visit(entry.id, name, entry.created));
 }
 
 fn entries(mut visit: impl FnMut(&Entry, &str)) {
     let mut buffer = vec![0u64; 1 << 17];
-    // SAFETY: 버퍼는 8바이트로 정렬돼 있고 크기를 함께 넘긴다. 각 칸의 위치는 Windows가 준 next만 따른다.
+    // SAFETY: the buffer is 8-byte aligned and its size is passed along. Entry positions follow only the next value given by Windows.
     unsafe {
         let mut size = 0;
         loop {
@@ -179,7 +179,7 @@ fn entries(mut visit: impl FnMut(&Entry, &str)) {
         let mut at = buffer.as_ptr().cast::<u8>();
         loop {
             let entry = &*at.cast::<Entry>();
-            // 0번은 쉬는 시간을 세는 자리이다.
+            // Number 0 is where idle time is counted.
             if entry.id != 0 {
                 let name = if entry.name.is_null() { &[][..] } else { std::slice::from_raw_parts(entry.name, entry.name_bytes as usize / 2) };
                 visit(entry, &String::from_utf16_lossy(name));
@@ -199,7 +199,7 @@ impl Processes {
         first
     }
 
-    /// 앞서 읽은 때부터 지금까지 쓴 양
+    /// Amount used since the previous read
     pub fn read(&mut self) -> HashMap<String, Process> {
         let elapsed = self.at.elapsed().unwrap_or_default().max(Duration::from_millis(1)).as_secs_f64();
         self.at = SystemTime::now();
@@ -208,7 +208,7 @@ impl Processes {
         entries(|entry, name| {
             let totals = (entry.user + entry.kernel, entry.read + entry.written);
             let id = (entry.id, entry.created);
-            // 구간 안에 새로 생긴 프로세스는 처음부터 센다.
+            // A process that started within the period is counted from its beginning.
             let (cpu, io) = self.before.get(&id).copied().unwrap_or_default();
             now.insert(id, totals);
             let process = found.entry(name.into()).or_default();
@@ -221,7 +221,7 @@ impl Processes {
     }
 }
 
-/// 어느 하나라도 많이 쓴 프로그램만 남긴다. CPU 5개, 메모리 3개, 입출력 2개에서 겹치는 것은 한 번만 센다.
+/// Keeps only programs that used a lot of something: the top 5 by CPU, 3 by memory and 2 by I/O, with overlaps counted once.
 pub fn busiest(found: HashMap<String, Process>) -> Vec<(String, Process)> {
     let mut all: Vec<(String, Process)> = found.into_iter().collect();
     let mut kept = 0;
@@ -240,16 +240,16 @@ mod tests {
 
     fn system_times() -> (u64, u64) {
         let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-        // SAFETY: 나가는 포인터는 모두 살아 있는 변수이다.
+        // SAFETY: every out pointer is a live variable.
         unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.unwrap();
         let number = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
         (number(idle), number(kernel) + number(user))
     }
 
-    /// 서로 다른 세 방법으로 잰 CPU 사용률이 비슷해야 한다. 어느 PC에서나 돌도록 값의 범위만 본다.
+    /// CPU usage measured in three different ways must be similar. Checks only ranges, so that it passes on any PC.
     #[test]
     fn cpu_agrees_across_sources() {
-        // 가상 PC는 클럭을 알려 주지 않고 부하도 크게 흔들린다.
+        // A virtual PC does not report its clock, and its load varies a lot.
         if std::env::var_os("CI").is_some() {
             return;
         }

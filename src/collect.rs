@@ -22,31 +22,31 @@ pub struct Item {
     pub detail: String,
     pub path: String,
     pub source: String,
-    /// "YYYY-MM-DD", ISO 시각 또는 epoch 밀리초. 화면에서 현지 날짜로 바꾼다.
+    /// "YYYY-MM-DD", an ISO time or epoch milliseconds. The page turns it into a local date.
     pub date: Value,
     pub off: bool,
-    /// 등록은 남았는데 실행 파일이 없는 자동 실행
+    /// A startup entry that is still registered although its executable is gone
     pub missing: bool,
-    /// 앱을 마지막으로 연 때(epoch 밀리초). 기록이 없으면 None이며 쓰지 않았다는 뜻은 아니다.
+    /// When the app was last opened (epoch milliseconds). None means there is no record, not that the app is unused.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened: Option<u64>,
-    /// 앱의 폴더에 든 프로그램이 지금 실행 중이다.
+    /// A program in the app's folder is running now.
     pub running: bool,
-    /// PNG data URL. 앱에만 있다.
+    /// PNG data URL. Only apps have one.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub icon: String,
-    /// 바이트. 폴더는 오래 걸려 목록을 보인 뒤 Extras로 따로 보낸다.
+    /// Bytes. Folders take a long time, so they are sent separately as Extras after the list is shown.
     pub size: Option<u64>,
-    /// Claude Code가 쓸 수 있는 스킬에만 있다.
+    /// Only on skills that Claude Code can use.
     pub usage: Option<Usage>,
     pub actions: Vec<Action>,
-    /// 사용량 화면의 토큰
+    /// Tokens on the usage screen
     #[serde(skip_serializing_if = "Option::is_none")]
     pub used: Option<crate::usage::Tokens>,
-    /// (30분 단위 시각의 epoch 초, 달러). 화면에서 현지 날짜로 묶는다.
+    /// (epoch seconds of each half hour, dollars). The page groups them by local date.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub when: Vec<(u64, f64)>,
-    /// 여기서 정리할 수 없는 까닭
+    /// Why it cannot be cleaned up here
     pub note: &'static str,
 }
 
@@ -68,15 +68,15 @@ pub struct Inventory {
     pub host: String,
     pub sections: Vec<Section>,
     pub warnings: Vec<String>,
-    /// 정리할 것을 물어볼 수 있는 AI 도구
+    /// AI tools that can be asked what to clean up
     pub advisers: Vec<&'static str>,
-    /// 다 읽지 못한 분류. 없는 항목을 지워진 것으로 보면 안 된다.
+    /// Categories that were not fully read. Items missing from them must not be treated as deleted.
     #[serde(skip)]
     pub partial: Vec<&'static str>,
 }
 
 impl Inventory {
-    /// 동작의 번호와, 끝낸 뒤 남길 기록
+    /// The number of an action, and the record to keep once it is done
     pub fn actions(&self) -> HashMap<u64, (Action, Done)> {
         let items = self.sections.iter().flat_map(|s| s.items.iter().map(|i| (s.id, i)));
         let each = items.flat_map(|(section, i)| i.actions.iter().map(move |a| (section, i, a)));
@@ -92,7 +92,7 @@ impl Inventory {
 struct Found {
     items: Vec<Item>,
     warnings: Vec<String>,
-    /// WSL처럼 앱 목록을 읽을 때 함께 나오는 개발 환경
+    /// Development environments that turn up while reading the app list, such as WSL
     dev: Vec<Item>,
 }
 
@@ -143,7 +143,7 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
             section("ports", tr("열린 포트", "Open ports"), system.ports),
             #[cfg(windows)]
             section("env", tr("환경변수", "Environment variables"), system.env),
-            // 기록은 화면을 열 때 읽는다.
+            // The history is read when its screen is opened.
             #[cfg(windows)]
             section("perf", tr("성능", "Performance"), vec![]),
         ],
@@ -151,9 +151,9 @@ pub fn collect(extra_roots: &[PathBuf]) -> Inventory {
         advisers: crate::advice::tools(),
         partial,
     };
-    // 통째로 실패한 분류는 비어 있다.
+    // A category that failed completely is empty.
     inventory.partial.extend(inventory.sections.iter().filter(|s| s.items.is_empty()).map(|s| s.id));
-    // 기록이 커서 사용량 화면을 열 때 읽는다.
+    // The records are large, so they are read when the usage screen is opened.
     if crate::usage::available(&home) {
         inventory.sections.push(section("usage", tr("사용량", "Usage"), vec![]));
     }
@@ -165,7 +165,7 @@ fn host() -> String {
     name.map(|n| n.trim().into()).unwrap_or_default()
 }
 
-// ---- 파일과 명령
+// ---- Files and commands
 
 fn text(path: impl AsRef<Path>) -> String {
     fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
@@ -204,7 +204,7 @@ pub fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String
 }
 
 const READ: Duration = Duration::from_secs(90);
-/// 제거처럼 PC를 바꾸는 명령은 도중에 끊으면 반쯤 지워진 채 남으므로 넉넉히 기다린다.
+/// Commands that change the PC, such as uninstalling, leave things half removed if cut off, so wait generously.
 pub const CHANGE: Duration = Duration::from_secs(1800);
 
 fn prepared(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Command {
@@ -215,7 +215,7 @@ fn prepared(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Command {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    // npm처럼 스크립트로 된 도구는 PATH에서 node를 찾는다.
+    // Script-based tools such as npm look for node in PATH.
     #[cfg(not(windows))]
     if let Some(path) = SHELL_PATH.get() {
         command.env("PATH", path);
@@ -234,7 +234,7 @@ pub fn run_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &
     })
 }
 
-/// 글을 표준 입력으로 넣고 (표준 출력, 표준 오류)를 받는다. 실패해도 까닭이 출력에 있을 수 있어 그대로 돌려준다.
+/// Feeds text to standard input and returns (standard output, standard error). The output may hold the reason for a failure, so it is returned as is.
 pub fn ask_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &[&str], folder: &Path, input: String) -> Result<(String, String), String> {
     let mut command = prepared(program, args);
     command.stdin(Stdio::piped()).current_dir(folder);
@@ -242,9 +242,9 @@ pub fn ask_within(limit: Duration, program: impl AsRef<std::ffi::OsStr>, args: &
     Ok((String::from_utf8_lossy(&output.stdout).into(), String::from_utf8_lossy(&output.stderr).into()))
 }
 
-/// 끝날 때까지 기다린다. 시간을 넘기면 그 명령이 띄운 프로세스까지 끝낸다.
+/// Waits until it ends. On timeout, also ends the processes the command started.
 fn finish(mut command: Command, limit: Duration, input: Option<String>) -> Result<Output, String> {
-    // 띄운 프로세스까지 한 번에 끝낼 수 있게 묶는다.
+    // Group them so that the processes it starts can be ended together.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
@@ -252,7 +252,7 @@ fn finish(mut command: Command, limit: Duration, input: Option<String>) -> Resul
     let group = format!("-{}", child.id());
     #[cfg(windows)]
     let job = crate::job::Job::holding(&child);
-    // 다 읽기 전에 답을 쓰기 시작하는 프로그램과 서로 기다리지 않게 따로 쓴다.
+    // Write on a separate thread, so that we do not deadlock with a program that starts answering before it has read everything.
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         thread::spawn(move || std::io::Write::write_all(&mut stdin, input.as_bytes()));
     }
@@ -267,7 +267,7 @@ fn finish(mut command: Command, limit: Duration, input: Option<String>) -> Resul
     })?.map_err(|e| e.to_string())
 }
 
-/// 한 분류를 읽다가 멈춰도 나머지는 보이도록 빈 값과 경고로 바꾼다.
+/// If reading one category panics, turn it into an empty value and a warning so the rest still shows.
 fn joined<T: Default>(result: thread::Result<T>, what: &str, warnings: &mut Vec<String>) -> T {
     result.unwrap_or_else(|_| {
         warnings.push(trf!("{what}: 읽는 중에 오류가 났습니다. 자세한 내용은 knoll.log에 있습니다.", "{what}: something went wrong while reading. See knoll.log for details."));
@@ -275,7 +275,7 @@ fn joined<T: Default>(result: thread::Result<T>, what: &str, warnings: &mut Vec<
     })
 }
 
-/// 설치되지 않은 도구는 None이다.
+/// None for a tool that is not installed.
 pub fn tool(name: &str, args: &[&str]) -> Option<Result<String, String>> {
     tool_within(READ, name, args)
 }
@@ -287,11 +287,11 @@ pub fn tool_within(limit: Duration, name: &str, args: &[&str]) -> Option<Result<
 pub fn find_tool(name: &str) -> Option<PathBuf> {
     let names = if cfg!(windows) { ["exe", "cmd", "bat"].map(|x| format!("{name}.{x}")).to_vec() } else { vec![name.to_string()] };
     let file = env::split_paths(&search_path()?)
-        // 빈 칸이나 상대 경로는 지금 폴더를 뜻해 엉뚱한 파일이 실행될 수 있다.
+        // An empty or relative entry means the current folder, which could run the wrong file.
         .filter(|d| d.is_absolute())
         .flat_map(|d| names.iter().map(move |n| d.join(n)).collect::<Vec<_>>())
         .find(|f| f.is_file())?;
-    // 개발 도구가 없는 Mac에서 이 파일을 실행하면 설치하라는 창이 뜬다.
+    // On a Mac without the developer tools, running this file opens a window asking to install them.
     if file == Path::new("/usr/bin/python3") && run("/usr/bin/xcode-select", &["-p"]).is_err() {
         return None;
     }
@@ -306,17 +306,17 @@ fn search_path() -> Option<std::ffi::OsString> {
 #[cfg(not(windows))]
 static SHELL_PATH: std::sync::OnceLock<std::ffi::OsString> = std::sync::OnceLock::new();
 
-/// Finder에서 연 앱은 터미널의 PATH를 물려받지 않으므로 로그인 셸에 한 번 묻는다.
+/// An app opened from Finder does not inherit the terminal's PATH, so ask the login shell once.
 #[cfg(not(windows))]
 fn search_path() -> Option<std::ffi::OsString> {
     let ask = || {
         let own = env::var("PATH").unwrap_or_default();
-        // 터미널에서 열었다면 이미 맞는 값이다. 이때 셸을 또 띄우면 터미널을 두고 다투다 멈출 수 있다.
+        // If opened from a terminal, the value is already right. Starting another shell then could fight over the terminal and hang.
         if env::var_os("TERM").is_some() {
             return own.into();
         }
         let shell = env::var("SHELL").unwrap_or("/bin/zsh".into());
-        // 설정 파일이 글을 찍을 수 있어 표시 뒤의 값만 쓴다.
+        // Shell startup files may print text, so use only what follows the marker.
         let answer = run_within(Duration::from_secs(10), shell, &["-ilc", "echo knoll-path; /usr/bin/printenv PATH"]);
         let path = answer.ok().and_then(|a| path_after_mark(&a).map(String::from));
         path.unwrap_or_else(|| format!("/opt/homebrew/bin:/usr/local/bin:{own}")).into()
@@ -329,17 +329,17 @@ fn path_after_mark(answer: &str) -> Option<&str> {
     answer.split("knoll-path\n").last()?.lines().next().filter(|p| p.starts_with('/'))
 }
 
-/// Windows에 든 프로그램의 전체 경로. 이름만 쓰면 Knoll 옆에 놓인 같은 이름의 파일이 먼저 실행된다.
+/// Full path of a program that ships with Windows. With a bare name, a file of the same name next to Knoll would run first.
 #[cfg(windows)]
 pub fn system32(name: &str) -> PathBuf {
     use std::os::windows::ffi::OsStringExt;
     let mut buffer = [0; 260];
-    // SAFETY: 버퍼는 살아 있고 길이는 슬라이스가 함께 넘긴다.
+    // SAFETY: the buffer is alive and the slice carries its length.
     let length = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buffer)) } as usize;
     PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length.min(260)])).join(name)
 }
 
-// ---- 앱
+// ---- Apps
 
 #[cfg(windows)]
 pub fn powershell(script: &str) -> Result<Value, String> {
@@ -352,7 +352,7 @@ pub fn powershell_within(limit: Duration, script: &str) -> Result<Value, String>
     serde_json::from_str(&output).map_err(|e| e.to_string())
 }
 
-/// 앱이 등록한 제거 프로그램을 열고, 그럴 수 없는 앱과 Store 앱은 Windows 설정을 연다.
+/// Opens the uninstaller the app registered. Opens Windows Settings for Store apps and apps where that is not possible.
 #[cfg(windows)]
 fn uninstall(command: &Value) -> Action {
     match (command[0].as_str(), command[1].as_str()) {
@@ -378,7 +378,7 @@ fn apps() -> Result<Found, String> {
                     version,
                     icon: icon.unwrap_or_default(),
                     detail: string(&app["detail"]),
-                    // 따옴표나 /로 적은 앱이 있다.
+                    // Some apps write the path with quotes or with /.
                     path: string(&app["path"]).replace('/', r"\").trim_matches(['"', ' ']).trim_end_matches('\\').into(),
                     source: source.into(),
                     date: install_date(text("date")).into(),
@@ -422,7 +422,7 @@ fn apps() -> Result<Found, String> {
     Ok(Found { items: mac_apps(&found, &env::home_dir().unwrap_or_default().join("Applications")), ..Default::default() })
 }
 
-/// 사용자가 넣은 앱만 남긴다. 다른 앱 안에 든 도구와 macOS에 딸린 앱은 뺀다.
+/// Keeps only apps the user added. Leaves out tools inside other apps and apps that come with macOS.
 #[cfg(any(test, target_os = "macos"))]
 fn mac_apps(found: &Value, own: &Path) -> Vec<Item> {
     let apps = found["SPApplicationsDataType"].as_array().into_iter().flatten().filter_map(|app| {
@@ -446,7 +446,7 @@ fn apps() -> Result<Found, String> {
     Err(tr("이 운영체제의 앱 목록은 아직 지원하지 않습니다.", "Listing apps is not supported on this system yet.").into())
 }
 
-// ---- CLI 패키지
+// ---- CLI packages
 
 fn packages(home: &Path) -> Found {
     let (mut items, mut warnings) = (vec![], vec![]);
@@ -455,7 +455,7 @@ fn packages(home: &Path) -> Found {
         Some(Err(e)) => warnings.push(format!("{name}: {e}")),
         None => {}
     };
-    // 제거 명령이 없는 도구는 관리자 권한이 필요하거나 아직 확인하지 않은 것이다.
+    // A tool without a remove command either needs administrator rights or has not been verified yet.
     let simple = |source: &'static str, remove: Option<(&'static str, &'static [&'static str])>| {
         move |output: &str| -> Vec<Item> {
             let found = output.lines().filter_map(name_version);
@@ -504,7 +504,7 @@ fn packages(home: &Path) -> Found {
         name,
         ..Default::default()
     }));
-    // uv 도구는 이름과 같은 폴더에 있다.
+    // A uv tool lives in a folder of the same name.
     let uv = env::var_os("APPDATA").map_or(home.join(".local/share"), PathBuf::from).join("uv/tools");
     for item in items.iter_mut().filter(|i| i.source == "uv") {
         item.path = Some(uv.join(&item.name)).filter(|p| p.is_dir()).map(|p| p.display().to_string()).unwrap_or_default();
@@ -523,7 +523,7 @@ fn npm_packages(root: &Path) -> Vec<Item> {
         detail: string(&package["description"]),
         path: path.display().to_string(),
         source: "npm".into(),
-        // npm과 corepack은 Node에 딸려 온다.
+        // npm and corepack come with Node.
         actions: Action::run(tr("제거", "Remove"), "npm", &["uninstall", "-g"], package["name"].as_str().unwrap_or_default())
             .filter(|_| !["npm", "corepack"].contains(&package["name"].as_str().unwrap_or_default()))
             .into_iter()
@@ -549,7 +549,7 @@ fn pnpm_packages(output: &str) -> Vec<Item> {
         .collect()
 }
 
-// ---- 개발 환경
+// ---- Development environments
 
 fn runtimes(home: &Path) -> Vec<Item> {
     let commands: [(&str, &str, &[&str]); 9] = [
@@ -566,7 +566,7 @@ fn runtimes(home: &Path) -> Vec<Item> {
     let runtime = |name: String, version, detail: &str, path| Item { name, version, detail: detail.into(), path, source: tr("런타임", "Runtime").into(), ..Default::default() };
     let mut items: Vec<Item> = thread::scope(|s| {
         let running = commands.map(|(name, program, args)| (name, s.spawn(move || tool(program, args))));
-        // Windows의 python은 Store로 보내는 빈 껍데기일 수 있다. 버전을 답하지 못하면 없는 것으로 본다.
+        // python on Windows may be an empty stub that leads to the Store. If it cannot report a version, treat it as missing.
         let answered = running.into_iter().filter_map(|(name, output)| Some((name, version_in(&output.join().ok()??.ok()?)?)));
         answered.map(|(name, version)| runtime(name.into(), version, tr("명령줄에서 쓰는 버전", "Version used on the command line"), String::new())).collect()
     });
@@ -607,12 +607,12 @@ fn vscode_extensions(home: &Path) -> Vec<Item> {
     read.collect()
 }
 
-// ---- 목록을 보인 뒤 채우는 값
+// ---- Values filled in after the list is shown
 
 static WALKING: Mutex<()> = Mutex::new(());
 static STOP: AtomicBool = AtomicBool::new(false);
 
-/// 용량을 재는 동안에는 폴더가 열려 있어 Windows가 이동을 거부한다. 재던 것을 멈추고, 돌려준 값을 쥔 동안 새로 재지 않게 한다.
+/// While sizes are being measured the folders are open and Windows refuses to move them. Stops the measurement and prevents a new one while the returned value is held.
 pub fn pause_sizes() -> MutexGuard<'static, ()> {
     STOP.store(true, Ordering::Relaxed);
     let guard = WALKING.lock().unwrap_or_else(|e| e.into_inner());
@@ -624,10 +624,10 @@ fn in_section<'a>(inventory: &'a Inventory, id: &'static str) -> impl Iterator<I
     inventory.sections.iter().filter(move |s| s.id == id).flat_map(|s| &s.items)
 }
 
-/// 경로별 바이트. 개발 환경은 캐시가 커서 오래 걸리므로 나머지를 먼저 넘긴다.
+/// Bytes by path. Development environments have large caches and take long, so the rest is sent first.
 pub fn sizes(inventory: &Inventory, mut ready: impl FnMut(HashMap<String, u64>)) {
     let _walking = WALKING.lock().unwrap_or_else(|e| e.into_inner());
-    // Steam 폴더 안의 게임처럼 다른 앱에 든 앱은 따로 보이므로 바깥 앱에서는 뺀다.
+    // An app inside another app, such as a game in the Steam folder, is listed on its own, so subtract it from the outer app.
     let apps: HashSet<PathBuf> =
         in_section(inventory, "apps").filter(|i| !i.path.is_empty()).map(|i| lower(Path::new(&i.path))).collect();
     for ids in [&["apps", "packages", "skills", "plugins"][..], &["dev"]] {
@@ -641,9 +641,9 @@ pub fn sizes(inventory: &Inventory, mut ready: impl FnMut(HashMap<String, u64>))
         let measure = || {
             let mut sizes = vec![];
             while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-                // 멈춘 폴더는 일부만 센 값이므로 버린다.
+                // A folder that was interrupted is only partly counted, so drop it.
                 let Some(size) = folder_size(Path::new(path), &apps) else { break };
-                // 읽을 권한이 없는 폴더는 0이 되므로 모르는 값으로 둔다.
+                // A folder we may not read comes out as 0, so leave it unknown.
                 if size > 0 {
                     sizes.push((path.to_string(), size));
                 }
@@ -660,7 +660,7 @@ pub fn sizes(inventory: &Inventory, mut ready: impl FnMut(HashMap<String, u64>))
     }
 }
 
-/// 플러그인 경로별 (세션마다 쓰는 토큰, 훅)
+/// By plugin path: (tokens used per session, hooks)
 pub fn plugin_extras(inventory: &Inventory) -> HashMap<String, (String, String)> {
     thread::scope(|s| {
         let details: Vec<_> = in_section(inventory, "plugins")
@@ -675,7 +675,7 @@ pub fn plugin_extras(inventory: &Inventory) -> HashMap<String, (String, String)>
     })
 }
 
-// shortcut: 하드 링크로 나눠 쓰는 파일도 전부 센다. uv 가상 환경은 실제로 비는 용량이 더 작을 수 있다.
+// shortcut: files shared through hard links are counted in full, so a uv virtual environment may free less than shown.
 fn lower(path: &Path) -> PathBuf {
     path.to_string_lossy().to_lowercase().into()
 }
@@ -695,12 +695,12 @@ pub fn folder_size(dir: &Path, skip: &HashSet<PathBuf>) -> Option<u64> {
     })
 }
 
-// ---- 스킬, 플러그인, MCP
+// ---- Skills, plugins, MCP
 
-/// 스킬을 찾은 자리. 어디서 찾았는지에 따라 정리하는 방법이 다르다.
+/// Where a skill was found. This decides how it can be cleaned up.
 #[derive(Clone, Copy, PartialEq)]
 enum Origin {
-    /// 사용자가 직접 넣은 폴더
+    /// A folder the user added directly
     Own,
     Managed(&'static str),
 }
@@ -710,12 +710,12 @@ fn skills(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
     let mut found: Vec<Item> = vec![];
     let mut links: HashMap<String, Vec<PathBuf>> = HashMap::new();
     let mut own: HashSet<String> = HashSet::new();
-    // prefix는 Claude Code의 사용 기록에 붙는 이름 앞부분이다. Codex처럼 기록이 없는 곳은 None이다.
+    // prefix is the start of the name in Claude Code's usage records. It is None for places without records, such as Codex.
     let mut scan = |root: PathBuf, source: &str, off: bool, prefix: Option<&str>, origin: Origin| {
-        // 폴더 자체가 스킬 하나인 플러그인도 있다.
+        // Some plugins are a single skill, with the folder itself as the skill.
         let children = names_in(&root).into_iter().filter(|n| !n.starts_with('.')).map(|n| root.join(n));
         for dir in std::iter::once(root.clone()).chain(children) {
-            // 정션과 심볼릭 링크도 경로로 확인하고, 실제 위치가 같으면 한 번만 센다.
+            // Junctions and symbolic links are checked by path too, and the same real location is counted once.
             let Ok(file) = fs::canonicalize(dir.join("SKILL.md")) else { continue };
             let path = file.parent().unwrap_or(&file).display().to_string().replace(r"\\?\", "");
             if origin == Origin::Own && dir != root {
@@ -774,7 +774,7 @@ fn skills(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
         scan(root, &trf!("프로젝트 {}", "Project {}", project.name), false, Some(""), Origin::Managed(tr("프로젝트 안에 든 스킬입니다.", "This skill is stored inside a project.")));
     }
     for item in &mut found {
-        // 연결된 스킬은 원본을 건드리지 않고 연결만 끊는다.
+        // For a linked skill, remove only the link and leave the original alone.
         if let Some(paths) = links.remove(&item.path) {
             item.actions.push(Action::new(tr("연결 해제", "Unlink"), Kind::Unlink { paths }));
         } else if own.contains(&item.path) {
@@ -792,7 +792,7 @@ fn plugins(home: &Path) -> Vec<Item> {
         for install in installs.as_array().into_iter().flatten().filter(|i| i["installPath"].is_string()) {
             let path = string(&install["installPath"]);
             let off = enabled[id] == false;
-            // 프로젝트 범위의 플러그인은 그 폴더에서 명령을 실행해야 한다.
+            // For a project-scoped plugin, the command must run in that folder.
             let user = install["scope"] == "user";
             let toggle = if off { (tr("켜기", "Turn on"), "enable") } else { (tr("끄기", "Turn off"), "disable") };
             let actions = [
@@ -816,7 +816,7 @@ fn plugins(home: &Path) -> Vec<Item> {
     items
 }
 
-/// MCP 설정에는 토큰이 들어 있을 수 있으므로 서버 이름만 읽는다.
+/// MCP settings may hold tokens, so read only the server names.
 fn mcp(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
     let mut items = vec![];
     let mut add = |names: Vec<String>, source: String, off: bool| {
@@ -844,7 +844,7 @@ fn mcp(home: &Path, plugins: &[Item], projects: &[Item]) -> Vec<Item> {
     items
 }
 
-// ---- 프로젝트
+// ---- Projects
 
 const MANIFESTS: [(&str, &str); 10] = [
     ("package.json", "JavaScript"),
@@ -858,18 +858,18 @@ const MANIFESTS: [(&str, &str); 10] = [
     ("pubspec.yaml", "Flutter"),
     ("CMakeLists.txt", "C/C++"),
 ];
-/// Mac에서 이 폴더를 열면 사진과 음악에 접근할지 묻는 창이 뜬다.
+/// Opening these folders on a Mac brings up a window asking for access to photos and music.
 const MEDIA: [&str; 3] = ["Pictures", "Music", "Movies"];
 const SKIP: [&str; 15] = [
     "node_modules", "AppData", "Library", "Applications", "venv", "__pycache__", "dist", "build", "target",
     "$RECYCLE.BIN", "System Volume Information", "Windows", "Program Files", "Program Files (x86)", "ProgramData",
 ];
-// shortcut: 시작 폴더에서 5단계까지만 찾는다. 더 깊은 프로젝트는 그 폴더를 인수로 넘긴다.
+// shortcut: searches only 5 levels below the home folder. For deeper projects, pass their folder as an argument.
 const MAX_DEPTH: usize = 5;
 
-/// 프로젝트와, 그 안팎에서 찾은 다시 만들 수 있는 폴더(가상 환경, node_modules, target)
+/// Projects, and the rebuildable folders found in and around them (virtual environments, node_modules, target)
 fn projects<'a>(roots: impl Iterator<Item = &'a PathBuf>) -> (Vec<Item>, Vec<Item>) {
-    // 남은 폴더와 지금 읽는 폴더 수. 폴더마다 크기가 크게 달라 일꾼들이 하나씩 꺼내 간다.
+    // The folders left and the number being read now. Folder sizes vary a lot, so workers take them one at a time.
     let start: Vec<Folder> = roots.map(|r| Folder { path: std::path::absolute(r).unwrap_or(r.clone()), depth: 0, inside: None }).collect();
     let (left, found) = (Mutex::new((start, 0usize)), Mutex::new((vec![], vec![])));
     thread::scope(|s| {
@@ -890,7 +890,7 @@ fn projects<'a>(roots: impl Iterator<Item = &'a PathBuf>) -> (Vec<Item>, Vec<Ite
                         thread::sleep(Duration::from_micros(200));
                         continue;
                     };
-                    // 한 폴더에서 멈춰도 아래의 개수를 줄여야 다른 일꾼이 끝난다.
+                    // Even if one folder panics, the count below must go down or the other workers never finish.
                     let read = AssertUnwindSafe(|| walk(&folder, &mut projects, &mut folders));
                     let inner = catch_unwind(read).unwrap_or_default();
                     let mut left = left.lock().unwrap_or_else(|e| e.into_inner());
@@ -914,16 +914,16 @@ fn projects<'a>(roots: impl Iterator<Item = &'a PathBuf>) -> (Vec<Item>, Vec<Ite
 struct Folder {
     path: PathBuf,
     depth: usize,
-    /// 이 폴더가 든 프로젝트
+    /// The project this folder belongs to
     inside: Option<PathBuf>,
 }
 
-/// 폴더 하나를 읽고, 더 읽을 하위 폴더를 돌려준다.
+/// Reads one folder and returns the subfolders still to read.
 fn walk(folder: &Folder, found: &mut Vec<Item>, folders: &mut Vec<Item>) -> Vec<Folder> {
     let Folder { path: dir, depth, inside } = folder;
     let entries: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().collect();
     let files: HashSet<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into()).collect();
-    // 서브모듈은 상위 프로젝트의 일부이므로 따로 세지 않는다.
+    // A submodule is part of its parent project, so it is not counted separately.
     let git = files.contains(".git") && !text(dir.join(".git")).replace('\\', "/").contains("/modules/");
     let manifest = MANIFESTS.iter().any(|(f, _)| files.contains(*f));
     let project = *depth > 0 && (git || (manifest && inside.is_none()));
@@ -937,7 +937,7 @@ fn walk(folder: &Folder, found: &mut Vec<Item>, folders: &mut Vec<Item>) -> Vec<
     let mut inner = vec![];
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
-        // file_type은 정션을 따라가지 않으므로 순환하지 않는다.
+        // file_type does not follow junctions, so there are no loops.
         if !entry.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
@@ -952,7 +952,7 @@ fn walk(folder: &Folder, found: &mut Vec<Item>, folders: &mut Vec<Item>) -> Vec<
     inner
 }
 
-/// 지워도 프로젝트에서 다시 만들 수 있는 폴더인지 본다.
+/// Whether the project can rebuild this folder after it is deleted.
 fn rebuildable(path: &Path, name: &str, siblings: &HashSet<String>, project: &Path) -> Option<Item> {
     let (source, version) = if path.join("pyvenv.cfg").is_file() {
         let config = text(path.join("pyvenv.cfg"));
@@ -976,11 +976,11 @@ fn rebuildable(path: &Path, name: &str, siblings: &HashSet<String>, project: &Pa
     })
 }
 
-/// 개발 도구가 내려받아 둔 파일. 도구의 기본 위치만 본다.
+/// Files that development tools have downloaded. Only the default locations are checked.
 pub fn caches(home: &Path) -> Vec<Item> {
     #[cfg(not(target_os = "macos"))]
     let (local, npm, pnpm, yarn, uv, pip) = (env::var_os("LOCALAPPDATA").map_or(home.join(".cache"), PathBuf::from), "npm-cache", "pnpm/store", "Yarn/Cache", "uv/cache", "pip/Cache");
-    // local과 이어 붙일 때 절대 경로는 그대로 쓰인다.
+    // When joined to local, an absolute path is used as is.
     #[cfg(target_os = "macos")]
     let (local, npm, pnpm, yarn, uv, pip) = (home.join("Library/Caches"), home.join(".npm/_cacache"), home.join("Library/pnpm/store"), "Yarn", home.join(".cache/uv"), "pip");
     let places = [
@@ -1051,7 +1051,7 @@ fn describe(path: &Path, files: &HashSet<String>) -> Item {
     }
 }
 
-/// README에서 제목과 코드 블록을 뺀 첫 문장
+/// The first sentence of the README, without headings and code blocks
 fn intro(readme: &str) -> String {
     let mut code = false;
     let line = readme.lines().map(str::trim).find(|l| {
@@ -1069,7 +1069,7 @@ mod tests {
     #[test]
     fn slow_commands_are_ended_with_their_children() {
         let file = env::temp_dir().join(format!("knoll-late-{}.txt", std::process::id()));
-        // 바깥 셸을 끝내도 안쪽 셸이 살아 있으면 파일이 생긴다.
+        // If the inner shell survives when the outer one is ended, the file appears.
         #[cfg(windows)]
         let mut command = Command::new("cmd");
         #[cfg(windows)]
@@ -1121,7 +1121,7 @@ mod tests {
         found.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!(found.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["nested", "plain", "repo", "tree"]);
         folders.sort_by(|a, b| a.name.cmp(&b.name));
-        // package.json이나 Cargo.toml이 옆에 없는 node_modules와 target은 다시 만들 수 있다고 보지 않는다.
+        // node_modules and target without a package.json or Cargo.toml next to them are not treated as rebuildable.
         assert_eq!(folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["plain/.venv", "plain/node_modules"]);
         assert_eq!(folders[0].version, "Python 3.12.4");
         assert_eq!(found[1].detail, "설명");

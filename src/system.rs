@@ -1,4 +1,4 @@
-//! 자동 실행, 열린 포트, 환경변수. Windows에서만 읽는다.
+//! Startup entries, open ports and environment variables. Read on Windows only.
 use crate::lang::{tr, trf};
 use crate::actions::{Action, Kind};
 use crate::collect::{Item, string};
@@ -34,7 +34,7 @@ pub fn system() -> Result<System, String> {
         entry.actions.extend(mine.then(|| toggle_startup(&string(&value["list"]), &entry.name, state)).flatten());
         entry.note = if mine { "" } else { tr("모든 사용자에게 적용되어 관리자 권한이 필요합니다. 작업 관리자의 시작 앱에서 켜고 끌 수 있습니다.", "This applies to all users and needs administrator rights. Change it under Startup apps in Task Manager.") };
         entry.name = entry.name.trim_end_matches(".lnk").into();
-        // 등록된 이름은 "Talk"처럼 알아보기 어려울 때가 많아 프로그램이 밝힌 이름을 앞에 둔다.
+        // Registered names such as "Talk" are often hard to recognize, so put the name the program gives itself first.
         if !entry.detail.is_empty() {
             std::mem::swap(&mut entry.name, &mut entry.detail);
         }
@@ -53,7 +53,7 @@ pub fn system() -> Result<System, String> {
         let mine = value["mine"] == true;
         let mut entry = Item { off, version: triggers(&value["triggers"]), ..item(&value, tr("예약 작업", "Scheduled task")) };
         entry.actions.extend(mine.then(|| toggle_task(&string(&value["id"]), off)).flatten());
-        // 사용자별로 만든 작업의 이름 끝에는 긴 계정 번호가 붙는다.
+        // Names of per-user tasks end with a long account ID.
         entry.name = entry.name.split("-S-1-").next().unwrap_or_default().into();
         entry.note = if mine { "" } else { tr("관리자 권한으로 만든 작업입니다. Windows의 작업 스케줄러에서 켜고 끌 수 있습니다.", "This task was created with administrator rights. Change it in Windows Task Scheduler.") };
         startup.push(entry);
@@ -64,7 +64,7 @@ pub fn system() -> Result<System, String> {
         ..item(value, tr("서비스", "Service"))
     }));
 
-    // 화면의 묶음은 목록의 차례를 따르므로 파일이 없는 등록을 맨 위에 둔다.
+    // Groups on the page follow the list order, so put entries whose file is missing at the top.
     startup.sort_by_key(|i| !i.missing);
 
     let mut ports: Vec<Item> = list("ports")
@@ -103,19 +103,19 @@ pub fn system() -> Result<System, String> {
     Ok(System { startup, ports, env })
 }
 
-/// 작업 관리자가 남기는 값의 첫 바이트가 홀수이면 꺼진 것이다.
+/// If the first byte of the value Task Manager leaves is odd, the entry is off.
 fn is_off(state: u8) -> bool {
     state % 2 == 1
 }
 
-/// 파일이 없다고 확실히 말할 수 있을 때만 참이다. 뽑아 둔 드라이브, 네트워크 경로, 읽을 권한이 없는 폴더는 지워진 것으로 보지 않는다.
+/// True only when the file is certainly missing. Unplugged drives, network paths and folders we may not read do not count as deleted.
 fn is_gone(path: &str) -> bool {
     let drive = path.get(..3).filter(|d| d.as_bytes()[0].is_ascii_alphabetic() && d.ends_with(r":\"));
     let not_found = std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
     not_found && drive.is_some_and(|d| std::fs::read_dir(d).is_ok())
 }
 
-/// 작업 관리자와 같은 자리에 켜짐과 꺼짐만 적는다. 프로그램의 등록은 지우지 않는다.
+/// Writes only on or off, in the same place as Task Manager. The program's own entry is not deleted.
 fn toggle_startup(list: &str, name: &str, state: u8) -> Option<Action> {
     let data = format!("{}{}", if is_off(state) { "02" } else { "03" }, "0".repeat(22));
     let key = format!(r"{APPROVED}\{list}");
@@ -126,7 +126,7 @@ fn toggle_task(id: &str, off: bool) -> Option<Action> {
     windows_action(off, "schtasks", id, vec!["/Change", "/TN", id, if off { "/ENABLE" } else { "/DISABLE" }])
 }
 
-/// 이름이 명령의 옵션으로 읽히거나 따옴표를 깨뜨릴 수 있으면 동작을 만들지 않는다.
+/// Creates no action if the name could be read as a command option or break the quoting.
 fn windows_action(off: bool, program: &'static str, name: &str, args: Vec<&str>) -> Option<Action> {
     let safe = !name.is_empty() && !name.starts_with(['/', '-']) && !name.contains(|c: char| c == '"' || c.is_control());
     let args = args.into_iter().map(String::from).collect();

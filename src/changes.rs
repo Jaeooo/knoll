@@ -1,4 +1,4 @@
-//! 지난번과 견주어 바뀐 것. 하루에 하나씩 이름과 용량만 남기고, 7일 전 것과 비교한다.
+//! What changed since last time. Keeps only names and sizes, one list a day, and compares with the one from 7 days ago.
 use crate::collect::Inventory;
 use crate::parse::without_version;
 use serde::{Deserialize, Serialize};
@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::{fs, path::Path};
 
 const DAY: u64 = 86_400_000;
-/// 용량은 늘 조금씩 바뀌므로 이만큼 달라진 것만 보인다.
+/// Sizes always drift a little, so only changes of at least this much are shown.
 const NOTICED: u64 = 512 << 20;
-/// 개발 폴더는 일하는 동안 생기고 사라지므로 용량만 견준다.
+/// Development folders come and go during work, so only their sizes are compared.
 const WATCHED: [&str; 5] = ["startup", "apps", "packages", "plugins", "dev"];
 
-/// 분류 이름, 버전을 뗀 소문자 이름의 순서로 찾는다. 값은 보일 이름과 용량이다.
+/// Looked up by category name, then by lowercase name without the version. The value is the name to show and the size.
 type Items = BTreeMap<String, BTreeMap<String, (String, Option<u64>)>>;
 
 #[derive(Serialize, Deserialize)]
@@ -23,7 +23,7 @@ struct Seen {
 #[derive(Serialize, Debug, Default, PartialEq)]
 pub struct Changes {
     since: u64,
-    /// 견줄 수 있는 용량이 모두 합해 늘거나 준 바이트
+    /// Total bytes gained or lost across the sizes that can be compared
     total: i64,
     added: Vec<Change>,
     gone: Vec<Change>,
@@ -37,10 +37,10 @@ struct Change {
     size: Option<i64>,
 }
 
-/// 지금 목록을 남기고 바뀐 것을 돌려준다. 견줄 지난 목록이 없으면 None이다.
+/// Saves the current list and returns what changed. None if there is no earlier list to compare with.
 pub fn record(folder: &Path, inventory: &Inventory, sizes: &HashMap<String, u64>, now: u64) -> Option<Changes> {
     let mut seen: Vec<Seen> = fs::read(folder.join("seen.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    // 시계를 되돌렸을 때 앞날의 기록이 남아 있지 않게 한다.
+    // Keeps no records from the future after the clock is set back.
     seen.retain(|s| s.at / DAY < now / DAY);
     let base = seen.iter().rposition(|s| s.at + 7 * DAY <= now).unwrap_or(0);
     seen.drain(..base);
@@ -51,7 +51,7 @@ pub fn record(folder: &Path, inventory: &Inventory, sizes: &HashMap<String, u64>
     changes
 }
 
-/// 다 읽지 못한 분류는 빼 둔다. 넣으면 모두 지워졌다가 새로 생긴 것으로 보인다.
+/// Categories that were not fully read are left out. Otherwise everything in them would look deleted and then new again.
 fn items(inventory: &Inventory, sizes: &HashMap<String, u64>) -> Items {
     let mut found = Items::new();
     for section in inventory.sections.iter().filter(|s| WATCHED.contains(&s.id) && !inventory.partial.contains(&s.id)) {
@@ -116,10 +116,10 @@ mod tests {
         assert_eq!(see(0, &list(&[("A 1.0", 1), ("B", 2)], &[("x/target", 1)], vec![])), None);
         let day_one = see(1, &list(&[("A 2.0", 1), ("B", 2), ("C", 3)], &[("x/target", 1)], vec![])).unwrap();
         assert_eq!((day_one.added.len(), day_one.gone.len(), day_one.total >> 30), (1, 0, 3));
-        // 앱을 읽지 못한 날에는 앱이 사라졌다고 하지 않는다.
+        // On a day when apps could not be read, do not report them as gone.
         let broken = see(2, &list(&[], &[("x/target", 4)], vec!["apps"])).unwrap();
         assert!(broken.gone.is_empty() && broken.resized[0].name == "x/target" && broken.total == 3 << 30);
-        // 여드레째에는 첫날 대신 하루 지난 목록과 견준다.
+        // On the eighth day, compare with the list that is one day newer instead of the first one.
         let later = see(8, &list(&[("A 3.0", 1), ("C", 3)], &[], vec![])).unwrap();
         let kept: Vec<Seen> = serde_json::from_slice(&fs::read(folder.join("seen.json")).unwrap()).unwrap();
         fs::remove_dir_all(&folder).unwrap();

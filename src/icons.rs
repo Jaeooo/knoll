@@ -1,4 +1,4 @@
-//! Windows 앱의 아이콘을 PNG data URL로 꺼낸다.
+//! Extracts Windows app icons as PNG data URLs.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{ffi::c_void, mem::size_of};
 use windows::Win32::Foundation::SIZE;
@@ -10,22 +10,22 @@ use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingN
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, PrivateExtractIconsW};
 use windows::core::HSTRING;
 
-/// 화면에서는 24~32px로 그린다. 배율 150%까지 선명한 크기다.
+/// The page draws them at 24 to 32px. This size stays sharp up to 150% scaling.
 const SIZE_PX: i32 = 48;
 
-/// COM을 켠 동안만 아이콘을 읽게 한다.
+/// Allows reading icons only while COM is on.
 pub struct Icons(bool);
 
 impl Icons {
     pub fn new() -> Self {
-        // SAFETY: 성공했을 때만 같은 스레드의 Drop에서 짝을 맞춰 끈다.
+        // SAFETY: turned off in Drop on the same thread, and only if this succeeded.
         Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
     }
 
-    /// 레지스트리 DisplayIcon 값("경로,번호")의 아이콘
+    /// The icon for a registry DisplayIcon value ("path,number")
     pub fn file_icon(&self, display_icon: &str) -> Option<String> {
         let (path, index) = split_index(display_icon);
-        // 네트워크 경로를 열면 다른 컴퓨터에 접속하게 되므로 건너뛴다.
+        // Opening a network path would connect to another computer, so skip it.
         if path.is_empty() || path.starts_with(r"\\") || path.len() >= 260 {
             return None;
         }
@@ -34,7 +34,7 @@ impl Icons {
             *to = from;
         }
         let mut icon = [HICON::default()];
-        // SAFETY: 버퍼는 0으로 끝나고, 얻은 아이콘과 비트맵은 아래에서 한 번씩 해제한다.
+        // SAFETY: the buffer ends with 0, and the icon and bitmaps we get are each released once below.
         unsafe {
             PrivateExtractIconsW(&name, index, SIZE_PX, SIZE_PX, Some(&mut icon), None, 0);
             if icon[0].is_invalid() {
@@ -49,7 +49,7 @@ impl Icons {
             let _ = DeleteObject(info.hbmColor.into());
             let _ = DeleteObject(info.hbmMask.into());
             let (width, height, mut rgba) = color?;
-            // 오래된 아이콘은 투명도 대신 흑백 마스크를 쓴다. 마스크의 검은 곳이 보이는 곳이다.
+            // Old icons use a black and white mask instead of transparency. Black areas of the mask are visible.
             if rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
                 for (p, m) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(mask?.2.as_chunks::<4>().0) {
                     p[3] = 255 - m[0];
@@ -59,12 +59,12 @@ impl Icons {
         }
     }
 
-    /// 시작 메뉴에 있는 앱의 아이콘. Store 앱은 이 방법으로만 읽을 수 있다.
+    /// The icon of an app in the Start menu. Store apps can only be read this way.
     pub fn start_menu_icon(&self, app_id: &str) -> Option<String> {
         if !self.0 || app_id.is_empty() {
             return None;
         }
-        // SAFETY: COM이 켜져 있고, 얻은 비트맵은 읽은 뒤 해제한다.
+        // SAFETY: COM is on, and the bitmap we get is released after reading.
         let (width, height, mut rgba) = unsafe {
             let item: IShellItemImageFactory =
                 SHCreateItemFromParsingName(&HSTRING::from(format!(r"shell:AppsFolder\{app_id}")), None).ok()?;
@@ -73,7 +73,7 @@ impl Icons {
             let _ = DeleteObject(bitmap.into());
             read?
         };
-        // 셸은 색에 투명도를 미리 곱해 주지만 PNG는 곱하지 않은 색을 쓴다.
+        // The shell returns colors already multiplied by alpha, but PNG uses unmultiplied colors.
         for p in rgba.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] > 0) {
             let alpha = p[3] as u32;
             for c in &mut p[..3] {
@@ -87,7 +87,7 @@ impl Icons {
 impl Drop for Icons {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: new에서 켠 것과 짝을 이룬다.
+            // SAFETY: pairs with the one turned on in new.
             unsafe { CoUninitialize() };
         }
     }
@@ -105,10 +105,10 @@ fn split_index(value: &str) -> (&str, i32) {
     (path.trim().trim_matches('"'), index)
 }
 
-/// 비트맵을 위에서 아래로 읽어 RGBA로 돌려준다.
+/// Reads a bitmap from top to bottom and returns RGBA.
 unsafe fn pixels(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     let mut shape = BITMAP::default();
-    // SAFETY: 구조체 크기를 함께 넘기고, 버퍼는 width*height*4 바이트로 잡는다.
+    // SAFETY: the struct size is passed along, and the buffer has width*height*4 bytes.
     unsafe {
         if GetObjectW(bitmap.into(), size_of::<BITMAP>() as i32, Some(&mut shape as *mut _ as *mut c_void)) == 0 {
             return None;

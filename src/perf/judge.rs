@@ -1,30 +1,30 @@
-//! 하루 값의 흐름을 보고 나빠졌는지 정한다. 날짜는 하루에 1씩 느는 번호로 받는다.
+//! Decides from the trend of daily values whether something got worse. Dates are numbers that grow by 1 a day.
 use serde::Serialize;
 
 #[derive(Clone, Copy)]
 pub enum Rule {
-    /// 평소보다 이 비율 이상 늘면 나쁘다.
+    /// Bad if it rises by at least this ratio over usual.
     Higher(f64),
-    /// 평소보다 이 비율 이상 줄면 나쁘다.
+    /// Bad if it falls by at least this ratio below usual.
     Lower(f64),
-    /// 평소보다 이만큼 이상 늘면 나쁘다. 0이 특별한 뜻이 아닌 온도에 쓴다.
+    /// Bad if it rises by at least this amount over usual. Used for temperature, where 0 has no special meaning.
     Above(f64),
-    /// 최근 7일의 합이 3번 이상이고 평소 한 주의 두 배 이상이면 나쁘다.
+    /// Bad if the last 7 days total at least 3 and at least twice a usual week.
     Count,
-    /// 판정하지 않고 보이기만 한다.
+    /// Only shown, not judged.
     Show,
 }
 
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct Verdict {
-    /// "bad", "good", "waiting"(기준을 모으는 중), "none"(판정하지 않음)
+    /// "bad", "good", "waiting" (still collecting a baseline), "none" (not judged)
     pub state: &'static str,
-    /// 최근 7일과 그 전의 중앙값. Count에서는 한 주의 합이다.
+    /// Medians of the last 7 days and of the time before. For Count, totals per week.
     pub recent: Option<f64>,
     pub usual: Option<f64>,
-    /// 나빠진 첫날
+    /// The first day it got worse
     pub since: Option<i64>,
-    /// 판정에 더 필요한 날 수
+    /// How many more days are needed to judge
     pub need: usize,
 }
 
@@ -34,7 +34,7 @@ const FIRST: usize = 14;
 const MIN_RECENT: usize = 3;
 const MIN_USUAL: usize = 7;
 
-/// `days`는 날짜순이다.
+/// `days` is in date order.
 pub fn judge(rule: Rule, days: &[(i64, f64)], today: i64) -> Verdict {
     let split = days.partition_point(|d| d.0 <= today - RECENT);
     let (before, recent) = days.split_at(split);
@@ -57,7 +57,7 @@ pub fn judge(rule: Rule, days: &[(i64, f64)], today: i64) -> Verdict {
     let (Some(now), Some(normal), 0) = (now, normal, need) else {
         return Verdict { state: "waiting", recent: now, usual: normal, need, ..Default::default() };
     };
-    // 한 달보다 천천히 나빠지는 것은 직전 30일과 비교하면 보이지 않으므로 처음 2주와도 비교한다.
+    // A decline slower than a month does not show against the previous 30 days, so compare with the first 2 weeks too.
     let start = values(&before[..before.len().min(FIRST)]);
     let start = median(&start).filter(|_| before.len() >= FIRST && before[FIRST - 1].0 <= today - RECENT - BEFORE);
     let worse = |value: f64, usual: f64| match rule {
@@ -101,7 +101,7 @@ mod tests {
         let rule = Rule::Higher(0.2);
         assert_eq!(judge(rule, &days(60..=100, |d| if d >= 99 { 200.0 } else { 100.0 }), 100).state, "good");
         assert_eq!(judge(rule, &days(60..=100, |d| if d >= 90 { 110.0 } else { 100.0 }), 100).state, "good");
-        // 나빠졌다가 돌아온 경우
+        // Got worse and then recovered
         assert_eq!(judge(rule, &days(60..=100, |d| if (94..=99).contains(&d) { 200.0 } else { 100.0 }), 100).state, "good");
         assert_eq!(judge(rule, &days(60..=100, |_| 0.0), 100).state, "good");
     }

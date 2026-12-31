@@ -1,4 +1,4 @@
-# 다른 PC에 Visual C++ 재배포 패키지가 없어도 실행되게 한다.
+# Lets the app run on PCs without the Visual C++ redistributable.
 [target.x86_64-pc-windows-msvc]
-# 0x800은 System32에서만 DLL을 읽게 한다. 없으면 실행 파일 옆에 놓인 가짜 DLL이 먼저 실행될 수 있다.
+# 0x800 loads DLLs from System32 only. Without it, a fake DLL placed next to the executable could run first.
 rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]

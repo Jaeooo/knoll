@@ -1,4 +1,4 @@
-//! 성능 기록을 담는 SQLite 파일. 1분 값은 요약의 재료라 7일만 두고 1시간 요약, 하루 요약, 측정 결과, 사건은 계속 둔다.
+//! The SQLite file that holds performance records. 1-minute values only feed the summaries and are kept for 7 days; hourly and daily summaries, test results and events are kept for good.
 use crate::lang::{tr, trf};
 use super::bench::{self, Score};
 use super::moment::{self, AROUND};
@@ -13,23 +13,23 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub struct Store(Connection);
 
-/// 항목, 판정, (날짜 번호, 값)
+/// Metric, verdict, (day number, value)
 type Judged = (&'static Metric, Verdict, Vec<(i64, f64)>);
 
 const KEEP_SAMPLES: i64 = 7 * 86_400;
-/// 7일이 지난 기록을 남기는 간격(초). 하루를 고르면 최근 7일만 1시간 요약을 두고 그 뒤로는 하루 요약만 남긴다.
+/// Interval (seconds) for keeping records older than 7 days. If one day is chosen, only the last 7 days have hourly summaries, and only daily ones remain after that.
 pub const STEPS: [i64; 3] = [600, 3600, DAILY];
 const DAILY: i64 = 86_400;
-/// 특이점 하나에 1분 값을 남기는 가장 긴 시간(초)과 하루에 남기는 수. 문제가 이어져도 용량이 불어나지 않게 한다.
+/// The longest time (seconds) of 1-minute values kept for one moment, and how many are kept per day. Keeps the size from growing while a problem goes on.
 const LONGEST: i64 = 7200;
 const MOST_A_DAY: i64 = 10;
 
-/// 낮을수록 나쁜 열. 1시간 요약의 worst에 낮은 쪽 5% 지점을 적는다. 나머지는 높은 쪽 5% 지점이다.
+/// Columns where lower is worse. worst in the hourly summary holds their low 5% point; for the others it is the high 5% point.
 const LOW_IS_WORSE: [&str; 4] = ["clock", "limit_pct", "free_mb", "disk_free_mb"];
-/// CPU를 70% 넘게 쓴 때의 클럭. 1시간 요약에만 있는 이름이다.
+/// Clock while CPU use is above 70%. This name exists only in the hourly summary.
 const BUSY_CLOCK: &str = "clock_busy";
 
-/// 하루보다 잘게 볼 수 있는 항목: 화면의 항목, 10분마다 묶는 식, 1시간 요약의 이름과 열
+/// Metrics that can be viewed in finer steps than a day: the on-screen metric, the expression that groups 10 minutes, and the name and column in the hourly summary
 const FINE: [(&str, &str, &str, &str); 7] = [
     ("clock", "avg(CASE WHEN cpu>=70 THEN clock END)", BUSY_CLOCK, "mean"),
     ("gpu_temp", "max(gpu_temp)", "gpu_temp", "high"),
@@ -42,11 +42,11 @@ const FINE: [(&str, &str, &str, &str); 7] = [
 
 pub struct Metric {
     pub id: &'static str,
-    /// 한국어와 영어
+    /// Korean and English
     pub label: [&'static str; 2],
     unit: [&'static str; 2],
     rule: Rule,
-    /// 무엇을 뜻하고 어떻게 읽는지
+    /// What it means and how to read it
     about: [&'static str; 2],
 }
 
@@ -54,7 +54,7 @@ pub fn pick([korean, english]: [&'static str; 2]) -> &'static str {
     tr(korean, english)
 }
 
-/// 자동 실행의 상태는 언어가 바뀌어도 같은 값으로 남도록 on과 off로 적어 둔다.
+/// Startup state is stored as on and off, so that the value stays the same when the language changes.
 fn shown(value: &str) -> &str {
     match value {
         "on" => tr("켜짐", "on"),
@@ -67,7 +67,7 @@ const fn metric(id: &'static str, label: [&'static str; 2], unit: [&'static str;
     Metric { id, label, unit, rule, about }
 }
 
-/// 화면에 나오는 차례. 20%와 10%는 시작값이다. 언제나 같은 일을 시키는 측정은 흔들림이 작아 10%로 잡았다.
+/// The order on screen. 20% and 10% are starting values. Tests that always do the same work vary little, so they use 10%.
 pub const METRICS: [Metric; 20] = [
     metric(
         "bench_single",
@@ -213,7 +213,7 @@ pub const METRICS: [Metric; 20] = [
 
 const CRASHES: &str = "'crash','hang'";
 const FAULTS: &str = "'shutdown','bluescreen','hardware','graphics','disk'";
-/// 성능이 바뀐 까닭이 될 수 있는 사건
+/// Events that could explain a change in performance
 const CHANGES: &str = "'update','driver','app','startup','folder','windows','power'";
 
 pub fn folder() -> Option<PathBuf> {
@@ -232,18 +232,18 @@ struct Shown<'a> {
     about: &'a str,
     #[serde(flatten)]
     verdict: Verdict,
-    /// 나빠진 날의 사흘 전부터 그날까지 바뀐 것
+    /// What changed from three days before the day it got worse up to that day
     near: Vec<Value>,
     days: Vec<(i64, f64)>,
-    /// 최근 24시간의 10분 단위 값
+    /// 10-minute values of the last 24 hours
     hours: Vec<(i64, f64)>,
-    /// 최근 7일의 1시간 단위 값
+    /// Hourly values of the last 7 days
     week: Vec<(i64, f64)>,
-    /// 날짜를 골라 시간별 값을 볼 수 있는지
+    /// Whether a date can be picked to see hourly values
     fine: bool,
 }
 
-/// 관리자 권한 작업이 남긴 파일의 모양
+/// The shape of the file left by the administrator task
 #[derive(Deserialize)]
 struct Hardware {
     at: i64,
@@ -261,7 +261,7 @@ fn meta(db: &Connection, key: &str) -> Option<i64> {
     db.query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
 }
 
-/// 평소 하루의 가장 나쁜 1% 지점. 최근 30일의 중앙값이라 하루 이상했다고 흔들리지 않는다. 이레가 모이기 전에는 없다.
+/// The worst 1% point of a usual day. It is a median over the last 30 days, so one odd day does not move it. Missing until seven days are collected.
 fn usual_edges(db: &Connection, today: i64) -> Result<[Option<f64>; moment::WATCHED.len()]> {
     let mut found = [None; moment::WATCHED.len()];
     let mut query = db.prepare("SELECT value FROM days WHERE metric=?1 AND day>?2")?;
@@ -272,7 +272,7 @@ fn usual_edges(db: &Connection, today: i64) -> Result<[Option<f64>; moment::WATC
     Ok(found)
 }
 
-/// 아직 살펴보지 않은 1분 값에서 특이점을 찾는다. 끝나지 않은 것은 다음에 처음부터 다시 본다.
+/// Looks for moments in 1-minute values not checked yet. One that has not ended is looked at again from its start next time.
 fn find_moments(db: &Connection, today: i64) -> Result<()> {
     let usual = usual_edges(db, today)?;
     if usual.iter().all(Option::is_none) {
@@ -321,10 +321,10 @@ impl Store {
     pub fn open(folder: &Path) -> Result<Self> {
         let _ = std::fs::create_dir_all(folder);
         let db = Connection::open(folder.join("perf.db"))?;
-        // 창과 수집기가 함께 쓸 수 있다.
+        // The window and the collector can use it together.
         db.busy_timeout(Duration::from_secs(10))?;
         let columns = COLUMNS.map(|c| format!("{c} REAL")).join(",");
-        // journal_mode는 바뀐 값을 돌려주므로 execute_batch로 부른다. 날짜 번호는 현지 날짜의 율리우스일이다.
+        // journal_mode returns the new value, so call it with execute_batch. Day numbers are Julian days of local dates.
         db.execute_batch(&format!(
             "PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
              CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, {columns});
@@ -369,12 +369,12 @@ impl Store {
         tx.commit()
     }
 
-    /// 최근 `minutes`분의 평균 CPU 사용률
+    /// Average CPU use over the last `minutes` minutes
     pub fn recent_cpu(&self, minutes: i64) -> Option<f64> {
         self.0.query_row("SELECT avg(cpu) FROM samples WHERE at>?1", [now() - minutes * 60], |r| r.get(0)).ok().flatten()
     }
 
-    /// `load`는 측정 직전의 CPU 사용률이다. 25% 이상이면 다른 프로그램 때문에 느렸을 수 있어 판정에 쓰지 않는다.
+    /// `load` is the CPU use right before the test. At 25% or more, other programs may have slowed it down, so it is not used for judging.
     pub fn add_bench(&self, load: f64, s: &Score) -> Result<()> {
         let disk = s.disk.as_ref();
         self.0.execute(
@@ -393,8 +393,8 @@ impl Store {
         self.0.execute("INSERT OR IGNORE INTO events VALUES(?1,?2,?3,?4)", params![at, kind, name, detail])
     }
 
-    /// 지난번에 본 것과 비교해 바뀐 것을 사건으로 남긴다. 처음 보는 종류는 기준으로만 저장한다.
-    /// 읽기에 실패하면 모두 지워진 것처럼 보이므로 빈 목록은 무시한다.
+    /// Compares with what was seen last time and records changes as events. A kind seen for the first time is stored only as a baseline.
+    /// A failed read would look as if everything was deleted, so an empty list is ignored.
     pub fn snapshot(&mut self, kind: &str, found: &BTreeMap<String, String>) -> Result<()> {
         if found.is_empty() {
             return Ok(());
@@ -425,7 +425,7 @@ impl Store {
         tx.commit()
     }
 
-    /// 폴더 용량은 늘 조금씩 바뀌므로 지난 기록과 1GB 넘게 달라졌을 때만 남긴다.
+    /// Folder sizes always drift a little, so record one only when it differs from the last record by more than 1GB.
     pub fn folder_size(&self, name: &str, bytes: u64) -> Result<()> {
         const GB: f64 = 1_073_741_824.0;
         let known: Option<String> = self.0.query_row("SELECT value FROM snapshots WHERE kind='folder' AND name=?1", [name], |r| r.get(0)).optional()?;
@@ -444,14 +444,14 @@ impl Store {
         self.0.execute("INSERT OR REPLACE INTO days VALUES(julianday(date(?1,'unixepoch','localtime'))+0.5,'stability',?2)", params![at, value])
     }
 
-    /// 관리자 권한 작업이 남긴 파일을 읽는다. 일반 권한으로는 바꿀 수 없는 폴더에 있다.
+    /// Reads the file left by the administrator task. It is in a folder that normal rights cannot change.
     pub fn read_hardware(&self, file: &Path) -> Result<()> {
         let Some(found) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<Hardware>(&b).ok()) else { return Ok(()) };
         if self.meta("hardware") == Some(found.at) {
             return Ok(());
         }
         let highest = |value: fn(&HardwareDisk) -> Option<f64>| found.disks.iter().filter_map(value).reduce(f64::max);
-        // 온도를 알리지 않는 디스크는 0을 돌려준다.
+        // A disk that does not report temperature returns 0.
         for (metric, value) in [("ssd_temp", highest(|d| d.temp).filter(|t| *t > 0.0)), ("ssd_wear", highest(|d| d.wear))] {
             let Some(value) = value else { continue };
             self.0.execute(
@@ -466,13 +466,13 @@ impl Store {
         Ok(())
     }
 
-    /// 1분 값과 사건을 1시간 값과 하루 값으로 줄이고 오래된 1분 값을 지운다. 여러 번 불러도 결과가 같다.
+    /// Reduces 1-minute values and events to hourly and daily values and deletes old 1-minute values. Repeated calls give the same result.
     pub fn summarize(&mut self) -> Result<()> {
         let today = self.today()?;
         let from = self.meta("summarized").unwrap_or(0);
         let kept = self.step();
         let step = kept.min(3600);
-        // 읽은 뒤에 쓰기 시작하면 그사이 다른 쪽이 썼을 때 기다리지 않고 실패한다.
+        // If writing starts after a read, it fails instead of waiting when the other side wrote in between.
         let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut days: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
         let mut hours: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
@@ -488,7 +488,7 @@ impl Store {
                 days.entry(row.get(0)?).or_default().push(sample);
             }
         }
-        // 간격을 바꾼 날에 두 간격의 값이 겹치지 않게 다시 셀 부분을 비운다.
+        // Clear the part to be counted again, so that values of two intervals do not overlap on the day the interval changes.
         if let Some(first) = hours.keys().next() {
             tx.execute("DELETE FROM hours WHERE at>=?1", [first / 3600 * 3600])?;
         }
@@ -499,7 +499,7 @@ impl Store {
             add_hour(&tx, *at, BUSY_CLOCK, &samples.iter().filter(|s| s[CPU].is_some_and(|c| c >= 70.0)).filter_map(|s| s[CLOCK]).collect::<Vec<_>>())?;
         }
         if let Some(first) = hours.keys().next() {
-            // 다시 셀 때 순위에서 빠진 프로그램이 남지 않게 비우고 넣는다. 상위에 들지 않은 분은 0으로 보고 평균을 낸다.
+            // Clear before inserting, so that programs that dropped out of the ranking do not remain after a recount. Minutes outside the top count as 0 in the average.
             tx.execute("DELETE FROM hour_processes WHERE at>=?1", [first / 3600 * 3600])?;
             tx.execute(
                 &format!("INSERT INTO hour_processes SELECT h, name, round(cpu*1.0/n), memory, round(io*1.0/n) FROM
@@ -514,7 +514,7 @@ impl Store {
             )?;
         }
         for (day, samples) in &days {
-            let column = |name: &str| COLUMNS.iter().position(|c| *c == name).expect("COLUMNS에 있는 이름만 쓴다");
+            let column = |name: &str| COLUMNS.iter().position(|c| *c == name).expect("only names in COLUMNS are used");
             let values = |name: &str| samples.iter().filter_map(|s| s[column(name)]).collect::<Vec<f64>>();
             let mean = |v: &[f64]| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
             let clocks: Vec<f64> = samples.iter().filter(|s| s[CPU].is_some_and(|c| c >= 70.0)).filter_map(|s| s[column("clock")]).collect();
@@ -534,14 +534,14 @@ impl Store {
                     tx.execute("INSERT OR REPLACE INTO days VALUES(?1,?2,?3)", params![day, metric, value])?;
                 }
             }
-            // 특이점의 기준으로 쓸, 그날 가장 나쁜 1% 지점. 잠깐 켠 날은 평소를 말해 주지 않는다.
+            // The worst 1% point of the day, used as the baseline for moments. A day with only a short run says nothing about the usual level.
             for (n, id) in moment::WATCHED.iter().enumerate() {
                 let values: Vec<f64> = samples.iter().filter_map(|s| moment::value(s, n)).collect();
                 if samples.len() >= 60 && let Some(edge) = percentile(&values, if *id == "clock" { 0.01 } else { 0.99 }) {
                     tx.execute("INSERT OR REPLACE INTO days VALUES(?1,?2,?3)", params![day, format!("edge:{id}"), edge])?;
                 }
             }
-            // 상위에 들지 않은 분은 0으로 보고 하루 평균을 낸다.
+            // Minutes outside the top count as 0 in the daily average.
             tx.execute(
                 "INSERT OR REPLACE INTO day_processes SELECT ?1, name, sum(cpu)/10.0/?2, max(memory) FROM processes
                  WHERE at>=unixepoch(?1-0.5,'julianday','utc') AND at<unixepoch(?1+0.5,'julianday','utc') GROUP BY name",
@@ -549,7 +549,7 @@ impl Store {
             )?;
         }
         tx.execute("DELETE FROM days WHERE metric IN ('bench_single','bench_all','bench_keep','read_ms','write_mbps','boot_s','crashes','faults')", [])?;
-        // 하루에 여러 번 쟀으면 가장 좋은 값을 쓴다. 느린 값은 다른 프로그램 때문일 때가 많다.
+        // If tested several times a day, use the best value. Slow ones are often caused by other programs.
         for (metric, value) in [("bench_single", "max(single)"), ("bench_all", "max(first)"), ("bench_keep", "max(100*last/first)"), ("read_ms", "min(read_ms)"), ("write_mbps", "max(write_mbps)")] {
             tx.execute(
                 &format!("INSERT INTO days SELECT julianday(date(at,'unixepoch','localtime'))+0.5, '{metric}', {value} AS v FROM benches WHERE version=?1 AND load<25 GROUP BY 1 HAVING v IS NOT NULL"),
@@ -557,7 +557,7 @@ impl Store {
             )?;
         }
         tx.execute("INSERT INTO days SELECT julianday(date(at,'unixepoch','localtime'))+0.5, 'boot_s', avg(detail) FROM events WHERE kind='boot' GROUP BY 1", [])?;
-        // 사건이 없던 날은 0이다. 기록은 가장 오래된 사건이 있던 날부터 남아 있다고 본다.
+        // A day without events is 0. Records are assumed to go back to the day of the oldest event.
         for (metric, kinds) in [("crashes", CRASHES), ("faults", FAULTS)] {
             tx.execute(
                 &format!(
@@ -570,9 +570,9 @@ impl Store {
             )?;
         }
         tx.execute("INSERT OR REPLACE INTO meta VALUES('summarized',?1)", [today])?;
-        // 지우기 전에 찾아야 처음 7일의 특이점도 남는다.
+        // Search before deleting, so that moments in the first 7 days are kept too.
         find_moments(&tx, today)?;
-        // 특이점 앞뒤의 1분 값은 남긴다. 한 번 살펴본 때는 다시 보지 않는다.
+        // Keep the 1-minute values around moments. Times already checked are not checked again.
         let (expired, limit) = (meta(&tx, "expired").unwrap_or(0), now() - KEEP_SAMPLES);
         for table in ["samples", "processes"] {
             tx.execute(
@@ -587,7 +587,7 @@ impl Store {
             }
         }
         tx.commit()?;
-        // 한 줄을 읽을 때마다 한 쪽씩 비우므로 끝까지 읽어야 파일이 줄어든다.
+        // Each row read frees one page, so the file shrinks only if we read to the end.
         let mut vacuum = self.0.prepare("PRAGMA incremental_vacuum")?;
         let mut rows = vacuum.query([])?;
         while rows.next()?.is_some() {}
@@ -626,7 +626,7 @@ impl Store {
         query.query_map(values, row)?.collect()
     }
 
-    /// 요약에서 화면의 항목별로 (시각, 값)을 읽는다. 더 촘촘히 남긴 값은 step초마다 하나로 줄인다.
+    /// Reads (time, value) for each on-screen metric from the summaries. Values stored more finely are reduced to one per step seconds.
     fn hourly(&self, from: i64, to: i64, step: i64) -> Result<BTreeMap<&'static str, Vec<(i64, f64)>>> {
         FINE.iter()
             .map(|(id, _, name, column)| {
@@ -642,7 +642,7 @@ impl Store {
             .collect()
     }
 
-    /// 하루의 시간별 값과 그때 CPU를 많이 쓴 프로그램 둘
+    /// Hourly values of one day and the two programs that used the most CPU at each time
     pub fn hours_of(&self, day: i64) -> Result<Value> {
         let edge = |at: f64| self.0.query_row("SELECT unixepoch(?1,'julianday','utc')", [at], |r| r.get::<_, i64>(0));
         let (from, to) = (edge(day as f64 - 0.5)?, edge(day as f64 + 0.5)?);
@@ -660,7 +660,7 @@ impl Store {
         Ok(json!({ "metrics": self.hourly(from, to, 600)?, "programs": programs }))
     }
 
-    /// 사용자가 방금 느렸다고 알린 순간을 남긴다. 잇달아 눌러도 하나로 본다.
+    /// Records a moment the user just reported as slow. Repeated clicks count as one.
     pub fn mark(&self) -> Result<usize> {
         self.0.execute(
             "INSERT INTO moments SELECT ?1, ?2, ?1, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM moments WHERE kind=?2 AND at>?1-300)",
@@ -668,7 +668,7 @@ impl Store {
         )
     }
 
-    /// 최근 것부터의 특이점과 그동안 가장 바빴던 프로그램. 무엇이 바빴는지는 항목에 맞는 값으로 견준다.
+    /// Moments, newest first, with the busiest program during each. Busy is compared by the value that fits the metric.
     fn moments(&self) -> Result<Vec<Value>> {
         let mut query = self.0.prepare(
             "SELECT at, until, kind, value, usual, (SELECT n.name FROM processes p JOIN names n ON n.id=p.name WHERE p.at BETWEEN m.at-(m.kind='mark')*300 AND m.until
@@ -681,7 +681,7 @@ impl Store {
         query.query_map([], row)?.collect()
     }
 
-    /// 특이점 하나의 앞뒤 1분 값과 그때 바빴던 프로그램
+    /// The 1-minute values around one moment and the programs busy at the time
     pub fn moment(&self, at: i64) -> Result<Value> {
         let until: i64 = self.0.query_row("SELECT min(max(until),?1+?2) FROM moments WHERE at=?1", [at, LONGEST], |r| r.get(0))?;
         let (from, to) = (at - AROUND, until + AROUND);
@@ -704,7 +704,7 @@ impl Store {
         Ok(json!({ "day": day, "from": from, "to": to, "metrics": metrics, "programs": programs, "near": near }))
     }
 
-    /// 성능 화면에 보낼 모든 것
+    /// Everything sent to the performance screen
     pub fn view(&self) -> Result<Value> {
         let today = self.today()?;
         let mut hours: BTreeMap<&str, Vec<(i64, f64)>> = BTreeMap::new();
@@ -748,7 +748,7 @@ impl Store {
 mod tests {
     use super::*;
 
-    /// 창과 수집기가 동시에 요약하고 쓰는 경우
+    /// When the window and the collector summarize and write at the same time
     #[test]
     fn two_writers_wait_for_each_other() {
         let temp = Temp::new("writers");
@@ -792,7 +792,7 @@ mod tests {
         let temp = Temp::new("days");
         let mut store = Store::open(&temp.0).unwrap();
         let today = store.today().unwrap();
-        // 정오를 기준으로 넣어 시험하는 시각과 상관없이 같은 날에 든다.
+        // Insert around noon, so that they fall on the same day whatever time the test runs.
         let noon = |day: i64| store.0.query_row("SELECT unixepoch(?1,'julianday','utc')", [day as f64], |r| r.get::<_, i64>(0)).unwrap();
         let (old, recent) = (noon(today - 40), noon(today - 1));
         for minute in 0..10 {
@@ -810,24 +810,24 @@ mod tests {
         assert_eq!((count("samples"), count("day_processes")), (10, 2));
         let view = store.view().unwrap();
         assert_eq!(view["programs"][0]["cpu"], 25.0);
-        // 1분 값이 지워진 40일 전도 시간별로 볼 수 있다. 상위에 들지 않은 분은 0으로 센다.
+        // Even 40 days ago, where 1-minute values are gone, can be viewed by hour. Minutes outside the top count as 0.
         let then = store.hours_of(today - 40).unwrap();
         assert_eq!((&then["metrics"]["clock"], &then["programs"][old.to_string()]), (&json!([[old, 110.0]]), &json!([["game.exe", 50.0]])));
         let last = store.hours_of(today - 1).unwrap();
         assert_eq!((&last["metrics"]["cpu"], &last["programs"][recent.to_string()]), (&json!([[recent, 50.0]]), &json!([["game.exe", 25.0]])));
         let worst = |metric: &str| store.0.query_row("SELECT low, high, worst, minutes FROM hours WHERE at=?1 AND metric=?2", params![recent, metric], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?, r.get::<_, i64>(3)?))).unwrap();
         assert_eq!((worst("cpu"), worst(BUSY_CLOCK)), ((10.0, 90.0, 90.0, 10), (100.0, 100.0, 100.0, 5)));
-        // 10분으로 바꾸면 다시 센 날에 1시간 값이 섞이지 않는다.
+        // After a change to 10 minutes, no hourly values are mixed into the recounted day.
         store.set_meta("step", Some(600)).unwrap();
         store.set_meta("summarized", Some(today - 1)).unwrap();
         store.add_sample(recent + 900, &sample(30.0, 100.0), &[]).unwrap();
         store.summarize().unwrap();
         assert_eq!(store.hours_of(today - 1).unwrap()["metrics"]["cpu"], json!([[recent, 50.0], [recent + 600, 30.0]]));
-        // 하루로 바꾸면 7일이 지난 시간별 값만 지워지고 하루 요약은 남는다.
+        // After a change to one day, only hourly values older than 7 days are deleted and daily summaries remain.
         store.set_meta("step", Some(DAILY)).unwrap();
         store.summarize().unwrap();
         assert_eq!(store.hours_of(today - 40).unwrap()["programs"], json!({}));
-        // 최근 7일 안에서 이미 센 값은 그대로 둔다.
+        // Values already counted within the last 7 days are kept as they are.
         assert_eq!(store.hours_of(today - 1).unwrap()["metrics"]["cpu"].as_array().unwrap().len(), 2);
         assert_eq!((day_value(&store, "clock", today - 40), store.view().unwrap()["step"].as_i64()), (Some(110.0), Some(DAILY)));
         assert_eq!(store.0.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
@@ -839,7 +839,7 @@ mod tests {
         let mut store = Store::open(&temp.0).unwrap();
         let start = now() / 60 * 60;
         let count = |store: &Store, sql: &str| store.0.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-        // 하루에 90분씩. 사흘 전 가운데 5분 동안 디스크가 막혔다.
+        // 90 minutes a day. The disk was stuck for 5 minutes in the middle, three days ago.
         let fill = |store: &mut Store, days: std::ops::RangeInclusive<i64>| {
             for (day, minute) in days.flat_map(|d| (0..90).map(move |m| (d, m))) {
                 let mut values = sample(20.0, 110.0);
@@ -863,7 +863,7 @@ mod tests {
         let at = start - 3 * DAILY - 49 * 60;
         assert_eq!(found.len(), 1);
         assert_eq!((found[0]["at"].as_i64(), found[0]["until"].as_i64(), found[0]["kind"].as_str(), found[0]["program"].as_str()), (Some(at), Some(at + 240), Some("disk_ms"), Some("sync.exe")));
-        // 이레가 지나도 앞뒤 15분은 남고 나머지는 지워진다.
+        // After seven days, 15 minutes on each side remain and the rest is deleted.
         for table in ["samples", "processes", "moments"] {
             store.0.execute(&format!("UPDATE {table} SET at=at-30*86400"), []).unwrap();
         }
@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(count(&store, "SELECT count(*) FROM samples"), 35);
         let kept = store.moment(at - 30 * DAILY).unwrap();
         assert_eq!((kept["metrics"]["disk_ms"].as_array().unwrap().len(), kept["programs"][0]["name"].as_str()), (35, Some("game.exe")));
-        // 잇달아 누른 것은 하나이고, 찾기를 다시 해도 지워지지 않는다.
+        // Repeated clicks make one moment, and searching again does not delete it.
         assert_eq!((store.mark().unwrap(), store.mark().unwrap()), (1, 0));
         store.summarize().unwrap();
         assert_eq!(store.moments().unwrap()[0]["kind"], moment::MARKED);

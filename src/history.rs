@@ -1,4 +1,4 @@
-//! Knoll에서 정리한 것의 기록. 휴지통으로 옮긴 폴더는 여기서 되돌린다.
+//! The record of what was cleaned up in Knoll. Folders moved to the trash are restored from here.
 use crate::actions::{Action, Kind};
 use crate::collect::Inventory;
 use crate::lang::tr;
@@ -14,17 +14,17 @@ static WRITING: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Done {
-    /// 1970년부터의 밀리초. 기록을 가리키는 번호로도 쓴다.
+    /// Milliseconds since 1970. Also used as the number that identifies a record.
     pub at: u64,
     pub section: String,
     pub name: String,
     pub path: String,
     pub size: Option<u64>,
-    /// trash, unlink, remove, off, on. uninstall은 제거 프로그램을 연 것이고, 앱이 사라진 것을 보면 uninstalled로 바꾼다.
+    /// trash, unlink, remove, off, on. uninstall means the uninstaller was opened; it becomes uninstalled once the app is seen to be gone.
     pub what: String,
     #[serde(default)]
     pub restored: bool,
-    /// 지운 앱의 것으로 보이는 남은 폴더. 틀릴 수 있어 보여 주기만 하고 지우지 않는다.
+    /// Leftover folders that seem to belong to a removed app. This can be wrong, so they are only shown, never deleted.
     #[serde(default)]
     pub left: Vec<String>,
 }
@@ -33,7 +33,7 @@ pub struct Done {
 pub struct Shown {
     #[serde(flatten)]
     done: Done,
-    /// 휴지통에 아직 있고 원래 자리가 비어 있다.
+    /// It is still in the trash and its original place is free.
     restorable: bool,
 }
 
@@ -57,7 +57,7 @@ fn read(folder: &Path) -> Vec<Done> {
     fs::read(folder.join("done.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-/// 읽고 고쳐 쓰는 사이에 다른 기록이 끼어들지 않게 한다.
+/// Keeps another record from slipping in between reading and writing back.
 fn change(folder: &Path, edit: impl FnOnce(&mut Vec<Done>)) {
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = read(folder);
@@ -69,24 +69,24 @@ fn change(folder: &Path, edit: impl FnOnce(&mut Vec<Done>)) {
 
 pub fn add(folder: &Path, mut done: Done) {
     change(folder, |list| {
-        // 한꺼번에 정리하면 같은 밀리초에 끝날 수 있다.
+        // When several items are cleaned up at once, they can finish in the same millisecond.
         done.at = done.at.max(list.last().map_or(0, |d| d.at + 1));
         list.push(done);
     });
 }
 
-/// 제거 프로그램은 Knoll 밖에서 끝나고 취소할 수도 있다. 목록에서 사라졌을 때만 지운 것으로 적는다.
+/// An uninstaller finishes outside Knoll and can be cancelled. Record it as removed only when the app is gone from the list.
 pub fn settle(folder: &Path, inventory: &Inventory) {
     let opened = |d: &Done| d.what.starts_with("uninstall");
     if inventory.partial.contains(&"apps") || !read(folder).iter().any(opened) {
         return;
     }
-    // 그사이 새 버전으로 바뀐 앱을 지운 것으로 보지 않는다.
+    // Do not treat an app that was updated in the meantime as removed.
     let same = |a: &str, b: &str| without_version(a).eq_ignore_ascii_case(without_version(b));
     let here = |d: &Done| inventory.sections.iter().filter(|s| s.id == "apps").flat_map(|s| &s.items).any(|i| same(&i.name, &d.name));
     change(folder, |list| {
         for done in list.iter_mut().filter(|d| opened(d)) {
-            // 다시 설치한 앱의 폴더는 남은 폴더가 아니다.
+            // The folder of a reinstalled app is not a leftover.
             done.left = if here(done) { vec![] } else { left(done, inventory, &roots()) };
             if !here(done) {
                 done.what = "uninstalled".into();
@@ -95,7 +95,7 @@ pub fn settle(folder: &Path, inventory: &Inventory) {
     });
 }
 
-/// 앱이 설정과 데이터를 두는 자리
+/// Where apps keep settings and data
 fn roots() -> Vec<PathBuf> {
     let folder = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let local = folder("LOCALAPPDATA");
@@ -103,7 +103,7 @@ fn roots() -> Vec<PathBuf> {
     [folder("APPDATA"), local.clone(), inside("Programs"), inside(r"..\LocalLow"), folder("ProgramData"), folder("ProgramFiles"), folder("ProgramFiles(x86)")].into_iter().flatten().collect()
 }
 
-/// 설치했던 폴더와, 앱과 이름이 똑같은 폴더만 본다. 남은 앱이나 그 회사의 폴더일 수 있으면 뺀다.
+/// Looks only at the install folder and folders with exactly the app's name. Leaves out any that may belong to a remaining app or to the same company.
 fn left(done: &Done, inventory: &Inventory, roots: &[PathBuf]) -> Vec<String> {
     let plain = |name: &str| name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let lower = |path: &Path| PathBuf::from(std::path::absolute(path).unwrap_or_default().to_string_lossy().to_lowercase());
@@ -117,7 +117,7 @@ fn left(done: &Done, inventory: &Inventory, roots: &[PathBuf]) -> Vec<String> {
         let path = std::path::absolute(path).unwrap_or_default();
         let key = lower(&path);
         let shared = paths.iter().any(|p| p.starts_with(&key) || key.starts_with(p)) || path.file_name().is_none_or(|f| names.contains(&plain(&f.to_string_lossy())));
-        // C:\Program Files처럼 얕은 폴더와 여러 앱이 함께 쓰는 폴더
+        // Shallow folders such as C:\Program Files, and folders shared by several apps
         let common = path.components().count() < 4 || roots.iter().any(|r| lower(r).starts_with(&key)) || ["package cache", "windowsapps"].iter().any(|c| key.components().any(|k| k.as_os_str() == *c));
         let real = path.symlink_metadata().is_ok_and(|m| m.is_dir()) && fs::read_dir(&path).is_ok_and(|mut d| d.next().is_some());
         if real && !shared && !common && !found.iter().any(|f| key.starts_with(lower(f))) {
@@ -127,7 +127,7 @@ fn left(done: &Done, inventory: &Inventory, roots: &[PathBuf]) -> Vec<String> {
     found.into_iter().map(|p| p.display().to_string()).collect()
 }
 
-/// 남은 폴더를 탐색기로 연다. 화면은 번호만 보낸다.
+/// Opens a leftover folder in Explorer. The page sends only a number.
 pub fn open_left(folder: &Path, at: u64, number: usize) {
     let path = read(folder).into_iter().find(|d| d.at == at).and_then(|d| d.left.into_iter().nth(number));
     #[cfg(windows)]
@@ -138,7 +138,7 @@ pub fn open_left(folder: &Path, at: u64, number: usize) {
     drop(path);
 }
 
-/// 새것부터 보인다.
+/// Newest first.
 pub fn list(folder: &Path) -> Vec<Shown> {
     let found = read(folder);
     let bin = if found.iter().any(|d| d.what == "trash" && !d.restored) { bin() } else { vec![] };
@@ -164,14 +164,14 @@ fn bin() -> Vec<InBin> {
     trash::os_limited::list().unwrap_or_default()
 }
 
-/// 같은 폴더를 여러 번 지웠을 수 있으므로 지운 때까지 맞는 것만 고른다.
+/// The same folder may have been deleted several times, so pick only the one whose deletion time also matches.
 #[cfg(windows)]
 fn in_bin<'a>(bin: &'a [InBin], done: &Done) -> Option<&'a InBin> {
     if done.what != "trash" || done.restored || Path::new(&done.path).symlink_metadata().is_ok() {
         return None;
     }
     let near = |item: &InBin| (done.at / 1000).cast_signed().abs_diff(item.time_deleted);
-    // 큰 폴더는 옮기기 시작한 때와 끝난 때가 다르다. 기록에는 끝난 때를 적는다.
+    // For a large folder, the move starts and ends at different times. The record keeps the end time.
     let same = bin.iter().filter(|i| i.original_path().to_string_lossy().eq_ignore_ascii_case(&done.path) && near(i) < 1800);
     same.min_by_key(|i| near(i))
 }
@@ -181,7 +181,7 @@ fn put_back(item: &InBin) -> Result<(), String> {
     trash::os_limited::restore_all([item.clone()]).map_err(|e| e.to_string())
 }
 
-// macOS는 휴지통에 든 것의 원래 자리를 알려 주지 않는다.
+// macOS does not tell where an item in the trash came from.
 #[cfg(not(windows))]
 fn bin() -> Vec<InBin> {
     vec![]
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(found, [vec![r"Files\Old".to_string(), r"Local\My-App".into()], vec![], vec![], vec![r"Local\Suite".into()], vec![], vec![]]);
     }
 
-    /// 진짜 휴지통에 시험 폴더를 넣었다가 되돌린다.
+    /// Puts a test folder in the real trash and restores it.
     #[cfg(windows)]
     #[test]
     fn a_trashed_folder_comes_back() {

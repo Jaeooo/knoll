@@ -1,8 +1,8 @@
-//! Mac의 메뉴 막대. 이 메뉴가 있어야 창에서 복사, 붙여넣기, 종료 단축키가 듣는다.
+//! The Mac menu bar. The copy, paste and quit shortcuts work in the window only when this menu exists.
 use crate::lang::tr;
 use muda::{Menu, PredefinedMenuItem as Item, Submenu};
 
-/// 돌려준 값을 버리면 메뉴도 사라진다.
+/// Dropping the returned value also removes the menu.
 pub fn install() -> muda::Result<Menu> {
     let app = Submenu::with_items("Knoll", true, &[
         &Item::hide(Some(tr("Knoll 가리기", "Hide Knoll"))),

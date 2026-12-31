@@ -1,5 +1,5 @@
-//! 사용자가 이미 쓰는 Claude Code나 Codex에 목록을 보이고 정리할 것을 묻는다.
-//! AI는 도구 없이 답만 하고, 고를 수 있는 것은 목록에 있는 항목과 그 항목에 이미 있는 버튼뿐이다.
+//! Shows the list to Claude Code or Codex, whichever the user already has, and asks what to clean up.
+//! The AI only answers, without tools. It can pick only items in the list and buttons those items already have.
 use crate::collect::{Inventory, Item, ask_within, find_tool};
 use crate::actions::Kind;
 use crate::lang::{english, tr, trf};
@@ -11,7 +11,7 @@ use std::{env, fs, time::Duration};
 const LIMIT: Duration = Duration::from_secs(300);
 const MOST: usize = 12;
 
-/// 다 읽은 목록과 나중에 채운 값
+/// The finished list and the values filled in later
 pub struct Known {
     pub inventory: Inventory,
     pub sizes: HashMap<String, u64>,
@@ -21,11 +21,11 @@ pub struct Known {
 #[derive(Deserialize)]
 pub struct Request {
     tool: String,
-    /// 프로젝트의 이름도 보낸다.
+    /// Also send project names.
     #[serde(default)]
     projects: bool,
     question: String,
-    /// 목록 대신 성능을 묻는다. 특이점의 시각이나 나빠진 항목의 이름이다.
+    /// Ask about performance instead of the list. This is the time of a moment or the name of a metric that got worse.
     #[serde(default)]
     pub moment: Option<i64>,
     #[serde(default)]
@@ -46,17 +46,17 @@ struct Suggestion {
     name: String,
     path: String,
     source: String,
-    /// remove, off 또는 빈 글
+    /// remove, off or empty
     action: &'static str,
     reason: String,
 }
 
-/// 이 PC에 있는 도구
+/// The tools on this PC
 pub fn tools() -> Vec<&'static str> {
     ["claude", "codex"].into_iter().filter(|t| find_tool(t).is_some()).collect()
 }
 
-/// 보낼 글 전체. 번호가 가리키는 항목을 함께 돌려준다. 성능을 물을 때는 고를 항목이 없다.
+/// The whole text to send, with the items the numbers point to. A performance question has no items to pick.
 pub fn letter<'a>(known: &'a Known, request: &Request, performance: &Value, moment: &Value) -> (String, Vec<(&'static str, &'a Item)>) {
     if request.moment.is_some() || request.metric.is_some() {
         return (slow_letter(request, performance, moment), vec![]);
@@ -99,12 +99,12 @@ pub fn letter<'a>(known: &'a Known, request: &Request, performance: &Value, mome
     (text, listed)
 }
 
-/// 느려진 까닭을 묻는 글. 성능 값, 바빴던 프로그램의 이름, 그 무렵 바뀐 것만 넣는다.
+/// The text that asks why the PC got slow. It holds only performance values, the names of busy programs and what changed around then.
 fn slow_letter(request: &Request, performance: &Value, moment: &Value) -> String {
     let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
     let text = |value: &Value| plain(&without_account(value.as_str().unwrap_or_default()));
     let number = |value: &Value| value.as_f64().map_or("unknown".into(), |v| format!("{v:.1}"));
-    // 율리우스일로 온 날짜
+    // A date given as a Julian day
     let day = |value: &Value| value.as_i64().map_or(String::new(), |d| date(&((d - 2_440_588) * 86_400_000).into()));
     let metrics = list(&performance["metrics"]);
     let named = |id: &str| metrics.iter().find(|m| m["id"] == id).cloned().unwrap_or_default();
@@ -157,13 +157,13 @@ fn slow_letter(request: &Request, performance: &Value, moment: &Value) -> String
     )
 }
 
-/// 자동 실행의 이름에는 Windows 계정의 이름이 붙기도 한다.
+/// Startup entry names sometimes include the Windows account name.
 fn without_account(name: &str) -> String {
     let me = env::home_dir().and_then(|h| Some(h.file_name()?.to_string_lossy().into_owned())).unwrap_or_default();
     name.split(' ').map(|w| if w.eq_ignore_ascii_case(&me) { "(account)" } else { w }).collect::<Vec<_>>().join(" ")
 }
 
-/// 한 줄. 파일 경로와 Git 주소는 빼고, 프로젝트의 이름을 빼면 보낼 것이 없는 항목은 None이다.
+/// One line. File paths and Git addresses are left out. None if nothing is left to send once the project name is removed.
 fn describe(known: &Known, section: &str, item: &Item, projects: bool) -> Option<String> {
     let of_project = |s: &&str| ["프로젝트 ", "Project ", "Claude 프로젝트 ", "Claude project "].iter().any(|p| s.starts_with(p));
     let mut source: Vec<&str> = item.source.split(", ").filter(|s| projects || !of_project(s)).collect();
@@ -173,11 +173,11 @@ fn describe(known: &Known, section: &str, item: &Item, projects: bool) -> Option
     if section == "projects" && item.source.contains('/') {
         source = vec!["Git"];
     }
-    // 다시 만들 수 있는 폴더의 이름은 프로젝트의 이름으로 시작한다.
+    // The name of a rebuildable folder starts with the project name.
     let inside_project = section == "dev" && item.path != item.name && item.name.contains('/') && item.actions.iter().any(|a| matches!(a.kind, Kind::Trash { .. }));
     let name = if inside_project && !projects { item.name.rsplit('/').next().unwrap_or_default() } else { &item.name };
     let hidden = if section == "startup" { without_account(name) } else { name.to_string() };
-    // 포트의 설명은 스크립트의 경로이다.
+    // The description of a port is a script path.
     let detail: String = if section == "ports" { String::new() } else { item.detail.chars().take(80).collect() };
     let size = item.size.or_else(|| known.sizes.get(&item.path).copied()).map_or(String::new(), |s| format!("{}MB", s.div_ceil(1 << 20)));
     let opened = item.opened.map(|at| format!("last opened {}", date(&at.into()))).unwrap_or_default();
@@ -190,7 +190,7 @@ fn describe(known: &Known, section: &str, item: &Item, projects: bool) -> Option
     Some(fields.map(plain).join("|"))
 }
 
-/// 줄과 칸을 깨뜨리는 글자를 없애고, 경로가 든 칸은 비운다.
+/// Removes characters that would break lines and columns, and empties cells that hold a path.
 fn plain(field: &str) -> String {
     let home = env::home_dir().map(|h| h.display().to_string().to_lowercase()).filter(|h| h.len() > 3);
     let is_path = field.contains(r":\") || field.contains(":/") || home.is_some_and(|h| field.to_lowercase().contains(&h));
@@ -204,12 +204,12 @@ fn offers(item: &Item, action: &str) -> bool {
     })
 }
 
-/// 날짜는 글이나 1970년부터의 밀리초로 온다. "YYYY-MM-DD"로 맞춘다.
+/// Dates come as text or as milliseconds since 1970. Turns both into "YYYY-MM-DD".
 pub fn date(value: &Value) -> String {
     let Some(days) = value.as_i64().filter(|ms| *ms > 0).map(|ms| ms / 86_400_000) else {
         return value.as_str().unwrap_or_default().chars().take(10).collect();
     };
-    // 3월에 시작하는 해로 세면 윤일이 해의 끝에 온다.
+    // Counting years from March puts the leap day at the end of the year.
     let z = days + 719_468;
     let (era, doe) = (z / 146_097, z % 146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -223,7 +223,7 @@ pub fn ask(known: &Known, request: &Request, performance: &Value, moment: &Value
     let name = if request.tool == "codex" { "Codex" } else { "Claude Code" };
     let program = find_tool(if request.tool == "codex" { "codex" } else { "claude" }).ok_or_else(|| trf!("{name}를 찾지 못했습니다.", "Could not find {name}."))?;
     let (text, listed) = letter(known, request, performance, moment);
-    // 빈 폴더에서 실행해 다른 프로젝트의 지침을 읽지 않게 한다.
+    // Runs in an empty folder so that it does not read another project's instructions.
     let folder = crate::log::folder().ok_or(tr("사용자 폴더를 찾지 못했습니다.", "Could not find the user folder."))?.join("ask");
     let schema = json!({ "type": "object", "additionalProperties": false, "required": ["summary", "suggestions"], "properties": {
         "summary": { "type": "string" },
@@ -244,7 +244,7 @@ pub fn ask(known: &Known, request: &Request, performance: &Value, moment: &Value
     Ok(Advice { summary: short(&answer["summary"], 800), suggestions: chosen(&answer, &listed), input, output })
 }
 
-/// 설정, 훅, 플러그인, MCP 서버와 모든 도구를 빼고 답만 받는다.
+/// Leaves out settings, hooks, plugins, MCP servers and all tools, and takes only the answer.
 fn claude_args(schema: &str) -> Vec<String> {
     ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--output-format", "json", "--json-schema", schema].map(String::from).to_vec()
 }
@@ -254,7 +254,7 @@ fn codex_args() -> Vec<String> {
     for feature in ["shell_tool", "unified_exec", "view_image", "apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "in_app_browser", "computer_use", "multi_agent", "hooks", "image_generation"] {
         args.extend(["--disable".into(), feature.into()]);
     }
-    // 설정 파일에는 MCP 서버도 있어 통째로 읽지 않고 모델만 옮긴다.
+    // The settings file also lists MCP servers, so copy only the model instead of reading the whole file.
     let home = env::var_os("CODEX_HOME").map_or(env::home_dir().unwrap_or_default().join(".codex"), Into::into);
     let config: toml::Table = fs::read_to_string(home.join("config.toml")).unwrap_or_default().parse().unwrap_or_default();
     let safe = |key: &str| config.get(key).and_then(|v| v.as_str()).filter(|v| v.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))).map(String::from);
@@ -268,7 +268,7 @@ fn codex_args() -> Vec<String> {
     args
 }
 
-/// (답, 입력 토큰, 출력 토큰). 실패하면 도구가 밝힌 까닭을 돌려준다.
+/// (answer, input tokens, output tokens). On failure, returns the reason the tool gave.
 type Read = Result<(Value, u64, u64), Option<String>>;
 
 fn claude_answer(out: &str) -> Read {
@@ -283,7 +283,7 @@ fn codex_answer(out: &str) -> Read {
     for event in out.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
         match event["type"].as_str() {
             Some("item.completed") if event["item"]["type"] == "agent_message" => {
-                // 중간에 하는 말도 같은 종류로 온다. 마지막에 온 JSON이 답이다.
+                // Messages along the way come as the same type. The last JSON is the answer.
                 let said = event["item"]["text"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).filter(Value::is_object);
                 answer = said.or(answer);
             }
@@ -295,7 +295,7 @@ fn codex_answer(out: &str) -> Read {
     answer.map(|a| (a, used.0, used.1)).ok_or(error)
 }
 
-/// 목록에 없는 번호는 버리고, 그 항목에 없는 동작은 뺀다.
+/// Drops numbers that are not in the list and actions the item does not have.
 fn chosen(answer: &Value, listed: &[(&'static str, &Item)]) -> Vec<Suggestion> {
     let mut seen = vec![];
     let picked = answer["suggestions"].as_array().into_iter().flatten().filter_map(|s| {
@@ -387,7 +387,7 @@ mod tests {
         }
     }
 
-    /// 실제 도구에 지어낸 기록을 보낸다.
+    /// Sends a made-up record to the real tool.
     #[test]
     #[ignore]
     fn real_tools_explain() {
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(codex_answer("깨진 글"), Err(None));
     }
 
-    /// 실제 도구에 지어낸 목록을 보낸다. 로그인이 필요하고 사용량을 쓰므로 직접 돌린다.
+    /// Sends a made-up list to the real tool. It needs a sign-in and uses up quota, so run it by hand.
     #[test]
     #[ignore]
     fn real_tools_answer() {

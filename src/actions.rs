@@ -1,4 +1,4 @@
-//! 항목을 정리하는 동작. 화면은 번호만 보내고, 무엇을 할지는 목록을 읽을 때 여기서 정해 둔 것만 쓴다.
+//! Actions that clean up items. The page sends only a number; what it does is fixed here when the list is read.
 use crate::lang::{tr, trf};
 use crate::collect::{CHANGE, tool_within};
 use serde::Serialize;
@@ -7,7 +7,7 @@ use std::{fs, path::PathBuf};
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Action {
-    /// 다시 쓰지 않는 번호라서, 새로 읽기 전의 화면이 다른 항목을 건드릴 수 없다.
+    /// Numbers are never reused, so a page from before a reload cannot touch a different item.
     pub id: u64,
     pub label: &'static str,
     #[serde(flatten)]
@@ -17,13 +17,13 @@ pub struct Action {
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Kind {
-    /// 폴더를 휴지통으로 옮긴다.
+    /// Moves a folder to the trash.
     Trash { path: PathBuf },
-    /// 정션이나 심볼릭 링크만 지우고 원본은 둔다.
+    /// Removes only the junction or symbolic link and keeps the original.
     Unlink { paths: Vec<PathBuf> },
-    /// 설치한 도구의 명령을 실행한다.
+    /// Runs a command of the tool that installed the item.
     Run { program: &'static str, args: Vec<String> },
-    /// 앱이 등록해 둔 제거 프로그램이나 Windows 설정을 연다. 인수에는 비밀이 있을 수 있어 화면에 보내지 않는다.
+    /// Opens the uninstaller the app registered, or Windows Settings. Arguments may hold secrets, so they are not sent to the page.
     #[cfg(windows)]
     Uninstall {
         path: String,
@@ -38,7 +38,7 @@ impl Action {
         Self { id: NEXT.fetch_add(1, Ordering::Relaxed), label, kind }
     }
 
-    /// 이름이 명령의 옵션이나 셸 문법으로 읽힐 수 있으면 동작을 만들지 않는다.
+    /// Creates no action if the name could be read as a command option or shell syntax.
     pub fn run(label: &'static str, program: &'static str, before: &[&str], name: &str) -> Option<Self> {
         let safe = !name.is_empty()
             && !name.starts_with('-')
@@ -52,7 +52,7 @@ impl Action {
     pub fn execute(&self) -> Result<(), String> {
         match &self.kind {
             Kind::Trash { path } => {
-                // 목록을 읽은 뒤 링크로 바뀌었다면 원본을 지우게 되므로 멈춘다.
+                // If it became a link after the list was read, this would delete the original, so stop.
                 let kind = fs::symlink_metadata(path).map_err(|_| tr("이미 없는 폴더입니다.", "This folder no longer exists."))?;
                 if !kind.is_dir() || kind.is_symlink() {
                     return Err(tr("목록을 읽은 뒤 폴더가 바뀌었습니다. 다시 읽어 주세요.", "The folder changed after the list was read. Please refresh.").into());
@@ -62,7 +62,7 @@ impl Action {
                 #[cfg(target_os = "macos")]
                 let moved = {
                     use trash::macos::{DeleteMethod, TrashContextExtMacos};
-                    // 기본값은 Finder를 조종하는 권한을 따로 받아야 한다.
+                    // The default method needs a separate permission to control Finder.
                     let mut bin = trash::TrashContext::default();
                     bin.set_delete_method(DeleteMethod::NsFileManager);
                     bin.delete(path)
@@ -75,7 +75,7 @@ impl Action {
                     return Err(tr("목록을 읽은 뒤 연결이 바뀌었습니다. 다시 읽어 주세요.", "The link changed after the list was read. Please refresh.").into());
                 }
                 for path in paths {
-                    // Windows의 폴더 링크는 remove_dir로 지운다. 비어 있지 않은 진짜 폴더는 지우지 못하는 함수다.
+                    // Folder links on Windows are removed with remove_dir, which cannot delete a real folder that is not empty.
                     let removed = if cfg!(windows) { fs::remove_dir(path) } else { fs::remove_file(path) };
                     removed.map_err(|e| e.to_string())?;
                 }
@@ -85,7 +85,7 @@ impl Action {
             Kind::Uninstall { path, args } => crate::native::open(path, args),
             Kind::Run { program, args } => {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                // Windows 명령의 오류는 UTF-8이 아니라 글자가 깨진다.
+                // Errors from Windows commands are not UTF-8, so the text comes out garbled.
                 let windows = ["reg", "schtasks"].contains(program);
                 #[cfg(windows)]
                 let built_in = windows.then(|| crate::collect::run(crate::collect::system32(&format!("{program}.exe")), &args));

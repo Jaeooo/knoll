@@ -1,6 +1,6 @@
 use crate::lang::tr;
-/// SKILL.md 앞부분에서 이름과 설명을 읽는다.
-/// 따옴표 없는 설명에 ": "가 든 파일이 많아 엄격한 YAML 파서는 쓰지 않는다.
+/// Reads the name and description from the front matter of SKILL.md.
+/// Many files have ":" in an unquoted description, so a strict YAML parser is not used.
 pub fn frontmatter(text: &str) -> (String, String) {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next().map(str::trim_end) != Some("---") {
@@ -33,7 +33,7 @@ fn field(block: &[&str], key: &str) -> String {
     }
 }
 
-/// 원격 주소는 "호스트/소유자/저장소"만 남긴다. 주소에 든 토큰과 쿼리는 버린다.
+/// Keeps only "host/owner/repository" of a remote address. Drops tokens and queries in it.
 pub fn remote_label(config: &str) -> String {
     let url = config
         .lines()
@@ -60,7 +60,7 @@ pub fn remote_label(config: &str) -> String {
     }
 }
 
-/// 레지스트리의 설치일은 YYYYMMDD가 원칙이지만 다른 값을 넣는 앱이 있어 올바른 날짜만 쓴다.
+/// Install dates in the registry should be YYYYMMDD, but some apps write other values, so use only valid dates.
 #[cfg(any(test, windows))]
 pub fn install_date(value: &str) -> String {
     if value.len() != 8 || !value.bytes().all(|b| b.is_ascii_digit()) {
@@ -74,7 +74,7 @@ pub fn install_date(value: &str) -> String {
     }
 }
 
-/// "이름 버전" 형태의 줄에서 두 값을 읽는다. 들여쓴 줄과 "- "로 시작하는 줄은 건너뛴다.
+/// Reads both values from "name version" lines. Skips indented lines and lines that start with "- ".
 pub fn name_version(line: &str) -> Option<(String, String)> {
     if line.starts_with([' ', '\t', '-']) {
         return None;
@@ -85,14 +85,14 @@ pub fn name_version(line: &str) -> Option<(String, String)> {
     number.starts_with(|c: char| c.is_ascii_digit()).then(|| (name.into(), number.into()))
 }
 
-/// 명령 출력이나 설정 줄에서 처음 나오는 버전 번호
+/// The first version number in command output or a settings line
 pub fn version_in(text: &str) -> Option<String> {
     let words = text.split(|c: char| c.is_whitespace() || c == '=' || c == '"');
     let mut numbers = words.map(|w| w.trim_start_matches("go").trim_start_matches('v'));
     numbers.find(|w| w.starts_with(|c: char| c.is_ascii_digit()) && w.contains('.')).map(String::from)
 }
 
-/// `claude plugin details` 출력에서 (세션마다 쓰는 토큰, 훅)을 읽는다. 형식이 바뀌면 빈 값이 된다.
+/// Reads (tokens used per session, hooks) from `claude plugin details` output. Empty if the format changes.
 pub fn plugin_details(output: &str) -> (String, String) {
     let line = |start: &str| output.lines().map(str::trim).find_map(|l| l.strip_prefix(start)).unwrap_or_default().trim();
     let tokens = line("Always-on:").split(" tok").next().unwrap_or_default().trim_start_matches('~');
@@ -100,7 +100,7 @@ pub fn plugin_details(output: &str) -> (String, String) {
     (tokens.into(), hooks.split("  ").next().unwrap_or_default().into())
 }
 
-/// "이름 1.2.3"에서 끝의 버전을 뗀다.
+/// Removes the version at the end of "name 1.2.3".
 pub fn without_version(name: &str) -> &str {
     let Some((start, last)) = name.trim_end().rsplit_once(char::is_whitespace) else { return name };
     let number = last.strip_prefix('v').unwrap_or(last);

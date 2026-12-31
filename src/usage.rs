@@ -1,4 +1,4 @@
-//! 최근 7일 동안 AI 도구가 실제로 쓴 토큰과, API 정가로 환산한 비용. 각 도구가 이 PC에 남긴 기록에서 숫자만 읽는다.
+//! Tokens AI tools actually used in the last 7 days, and their cost at API list prices. Reads only numbers from the records each tool keeps on this PC.
 use crate::lang::tr;
 use crate::collect::Item;
 use memchr::memmem;
@@ -20,9 +20,9 @@ pub struct Tokens {
     pub read: u64,
     pub output: u64,
     pub calls: u64,
-    /// API 정가로 환산한 달러
+    /// Dollars at API list prices
     pub cost: f64,
-    /// 가격을 몰라 비용에서 뺀 호출
+    /// Calls left out of the cost because the price is unknown
     pub unpriced: u64,
 }
 
@@ -42,11 +42,11 @@ impl Tokens {
     }
 }
 
-/// 100만 토큰당 달러: 새 입력, 캐시 읽기, 출력.
-/// shortcut: 앱에 적어 둔 2026-12-30의 가격, 새 모델이 나오거나 값이 바뀌면 고친다.
+/// Dollars per million tokens: new input, cache read, output.
+/// shortcut: prices as of 2026-12-30 are written into the app, update them when a new model appears or a price changes.
 /// https://platform.claude.com/docs/en/about-claude/pricing, https://developers.openai.com/api/docs/pricing
 fn price(model: &str) -> Option<(f64, f64, f64)> {
-    // "claude-haiku-4-5-20251001"의 날짜와 "[1m]"은 가격에 영향이 없다.
+    // The date in "claude-haiku-4-5-20251001" and "[1m]" do not affect the price.
     let model = model.split('[').next().unwrap_or(model);
     let model = model.rsplit_once('-').filter(|(_, d)| d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit())).map_or(model, |(name, _)| name);
     Some(match model {
@@ -77,8 +77,8 @@ fn price(model: &str) -> Option<(f64, f64, f64)> {
     })
 }
 
-/// 호출 하나의 비용을 채운다. 긴 입력은 값이 달라서 여러 호출의 합계로는 계산할 수 없다.
-/// `hour`는 캐시 쓰기 가운데 1시간짜리이고, `times`는 빠른 모드처럼 전체에 곱하는 값이다.
+/// Fills in the cost of one call. Long input is priced differently, so it cannot be worked out from the total of several calls.
+/// `hour` is the 1-hour part of the cache writes, and `times` multiplies the whole, as in fast mode.
 fn priced(model: &str, mut tokens: Tokens, hour: u64, times: f64) -> Tokens {
     let Some((input, read, output)) = price(model) else {
         tokens.unpriced = tokens.calls;
@@ -108,7 +108,7 @@ fn folder(variable: &str, home: &Path, name: &str) -> PathBuf {
     env::var_os(variable).filter(|v| !v.is_empty()).map_or(home.join(name), PathBuf::from)
 }
 
-/// 기록을 남기는 도구가 이 PC에 있는지 본다.
+/// Whether this PC has a tool that keeps records.
 pub fn available(home: &Path) -> bool {
     folder("CLAUDE_CONFIG_DIR", home, ".claude").join("projects").is_dir() || folder("CODEX_HOME", home, ".codex").join("sessions").is_dir()
 }
@@ -120,7 +120,7 @@ pub fn usage() -> Vec<Item> {
     let claude = read_all(&folder("CLAUDE_CONFIG_DIR", &home, ".claude").join("projects"), since, claude_file);
     let codex = read_all(&folder("CODEX_HOME", &home, ".codex").join("sessions"), since, codex_file);
 
-    // claude-mem은 자기 호출을 따로 전부 적어 둔다. 대화 기록에는 그 일부만 남으므로 있으면 그 값을 쓴다.
+    // claude-mem writes down all of its own calls separately. Only some of them are in the conversation records, so use its values if present.
     let is_memory = |c: &Call| c.project.replace('\\', "/").contains("/.claude-mem/");
     let (memory, claude): (Vec<Call>, Vec<Call>) = claude.into_iter().partition(is_memory);
     let memory = claude_mem(&folder("CLAUDE_MEM_DATA_DIR", &home, ".claude-mem").join("claude-mem.db"), since).unwrap_or(memory);
@@ -139,7 +139,7 @@ pub fn usage() -> Vec<Item> {
     items
 }
 
-/// 하위 폴더나 에이전트의 임시 작업 트리에서 연 대화를 그 저장소로 모은다. 저장소가 아니면 그대로 둔다.
+/// Assigns conversations opened in a subfolder or an agent's temporary worktree to their repository. Anything outside a repository stays as is.
 fn repository(path: &str) -> String {
     let split = path.replace('\\', "/").find("/.claude/worktrees/").unwrap_or(path.len());
     let path = &path[..split];
@@ -148,7 +148,7 @@ fn repository(path: &str) -> String {
 }
 
 type Name = (String, String);
-/// 토큰의 합, 30분마다의 비용, 마지막으로 쓴 때
+/// Token totals, cost per half hour and the time of last use
 type Sum = (Tokens, BTreeMap<u64, f64>, u64);
 
 fn group(calls: &[Call], source: &str, key: impl Fn(&Call) -> (String, String)) -> Vec<Item> {
@@ -173,11 +173,11 @@ fn group(calls: &[Call], source: &str, key: impl Fn(&Call) -> (String, String)) 
     items.into_iter().map(item).collect()
 }
 
-// ---- 기록 파일
+// ---- Record files
 
 type Calls = HashMap<String, Call>;
 
-/// 기록이 수 GB일 수 있으므로 기간 안에 바뀐 파일만 여러 스레드로 읽는다.
+/// Records can be several GB, so read only files changed within the period, on several threads.
 fn read_all(root: &Path, since: u64, read: fn(&Path, u64, &mut Calls)) -> Vec<Call> {
     let mut files = vec![];
     find(root, since, &mut files);
@@ -215,7 +215,7 @@ fn find(dir: &Path, since: u64, files: &mut Vec<PathBuf>) {
     }
 }
 
-/// 한 응답이 여러 줄에 나뉘어 적히고, 이어서 연 대화에는 앞의 기록이 복사된다. 응답마다 가장 나중 값 하나만 센다.
+/// One response is written over several lines, and a resumed conversation copies the earlier records. Count only the latest value for each response.
 fn keep(calls: &mut Calls, id: String, call: Call) {
     match calls.get(&id) {
         Some(known) if known.tokens.output >= call.tokens.output => {}
@@ -271,7 +271,7 @@ struct ClaudeWrites {
 fn claude_file(path: &Path, since: u64, calls: &mut Calls) {
     let usage = memmem::Finder::new("\"output_tokens\"");
     let folder = memmem::Finder::new("\"cwd\"");
-    // 작업 중에 폴더를 옮겨 다녀도 대화를 시작한 폴더로 센다.
+    // Even if the folder changes during work, count it under the folder where the conversation started.
     let mut project = None;
     lines(path, |line| {
         let counted = usage.find(line).is_some();
@@ -316,15 +316,15 @@ fn codex_file(path: &Path, since: u64, calls: &mut Calls) {
         } else if line["type"] == "turn_context" {
             model = payload["model"].as_str().unwrap_or(&model).into();
         } else if payload["type"] == "token_count" {
-            // 같은 값이 다시 적히기도 하므로 누적값이 늘었을 때만 센다.
+            // The same value may be written again, so count only when the running total grows.
             let now = payload["info"]["total_token_usage"]["total_tokens"].as_u64().unwrap_or(0);
             let at = line["timestamp"].as_str().and_then(epoch).unwrap_or(0);
             let count = |key: &str| payload["info"]["last_token_usage"][key].as_u64().unwrap_or(0);
             if now > total && at >= since {
                 let (read, write) = (count("cached_input_tokens"), count("cache_write_input_tokens"));
-                // Codex의 입력에는 캐시가 들어 있다.
+                // Codex input includes the cache.
                 let input = count("input_tokens").saturating_sub(read + write);
-                // shortcut: 빠른 모드로 쓴 것도 표준 가격으로 센다, Codex가 호출마다 속도를 적으면 고친다.
+                // shortcut: fast mode is also counted at standard prices, fix this when Codex writes the speed of each call.
                 let tokens = priced(&model, Tokens { input, write, read, output: count("output_tokens"), calls: 1, ..Default::default() }, 0, 1.0);
                 let call = Call { model: model.clone(), project: project.clone(), at, tokens };
                 calls.insert(format!("{}:{now}", path.display()), call);
@@ -334,12 +334,12 @@ fn codex_file(path: &Path, since: u64, calls: &mut Calls) {
     });
 }
 
-/// "2026-12-26T12:42:00.123Z"를 epoch 밀리초로 바꾼다. 두 도구 모두 UTC로 적는다.
+/// Converts "2026-12-26T12:42:00.123Z" to epoch milliseconds. Both tools write UTC.
 fn epoch(text: &str) -> Option<u64> {
     let part = |range: std::ops::Range<usize>| text.get(range)?.parse::<u64>().ok();
     let (year, month, day) = (part(0..4)?, part(5..7)?, part(8..10)?);
     let (hour, minute, second) = (part(11..13)?, part(14..16)?, part(17..19)?);
-    // 3월을 한 해의 첫 달로 두면 윤일이 맨 끝에 온다.
+    // Making March the first month of the year puts the leap day at the very end.
     let (y, m) = if month > 2 { (year, month - 3) } else { (year.checked_sub(1)?, month + 9) };
     let days = (365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day).checked_sub(719_469)?;
     Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000)
@@ -347,11 +347,11 @@ fn epoch(text: &str) -> Option<u64> {
 
 // ---- claude-mem
 
-/// 표의 모양이 다른 버전이거나 claude-mem이 없으면 None이다.
+/// None if a version has a different table layout or claude-mem is not installed.
 fn claude_mem(file: &Path, since: u64) -> Option<Vec<Call>> {
     use rusqlite::{Connection, OpenFlags};
     let database = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    // 캐시 쓰기의 기간을 적지 않던 버전에서는 5분짜리로 센다.
+    // Versions that did not write the cache duration are counted as 5 minutes.
     let select = |hour: &str| {
         database.prepare(&format!(
             "SELECT model, ended_at_epoch, input_tokens, cache_creation_tokens, cache_read_tokens, output_tokens, call_count, {hour}
@@ -398,7 +398,7 @@ mod tests {
         let claude = |id: &str, cwd: &str, output: u64| {
             format!(r#"{{"cwd":"{cwd}","timestamp":"2026-12-26T00:00:00Z","message":{{"id":"{id}","model":"claude-opus-5-6","usage":{{"input_tokens":1,"cache_read_input_tokens":10,"output_tokens":{output}}}}}}}"#)
         };
-        // 나뉘어 적힌 응답, 옮겨 간 폴더, 이어서 연 대화의 복사본
+        // A response split over lines, a changed folder and a copy in a resumed conversation
         fs::write(root.join("a.jsonl"), [claude("1", "/w/app", 2), claude("1", "/w/app", 5), claude("2", "/w/app/src", 7)].join("\n")).unwrap();
         fs::write(root.join("b.jsonl"), claude("1", "/w/app", 5)).unwrap();
         let calls = read_all(&root, 0, claude_file);
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(items.len(), 1);
         let used = items[0].used.unwrap();
         assert_eq!((used.input, used.read, used.output, used.calls, used.unpriced), (2, 20, 12, 2, 0));
-        // 새 입력 2, 캐시 읽기 20, 출력 12
+        // New input 2, cache read 20, output 12
         let cost = (2.0 * 4.0 + 20.0 * 0.2 + 12.0 * 20.0) / 1e6;
         assert!((used.cost - cost).abs() < 1e-12 && (items[0].when[0].1 - cost).abs() < 1e-12 && items[0].when[0].0 == 1_798_243_200, "{used:?}");
 
@@ -418,7 +418,7 @@ mod tests {
         let mut sum = Tokens::default();
         read_all(&root, 0, codex_file).iter().for_each(|c| sum.add(c.tokens));
         fs::remove_dir_all(&root).unwrap();
-        // 모델이 적히지 않은 기록은 가격을 알 수 없다.
+        // A record without a model has no known price.
         assert_eq!(sum, Tokens { input: 40, read: 160, output: 6, calls: 2, unpriced: 2, ..Default::default() });
     }
 
@@ -429,14 +429,14 @@ mod tests {
         };
         let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} {b}");
         const M: u64 = 1_000_000;
-        // 공식 가격표의 값과 같아야 한다. 캐시 쓰기는 5분이 1.25배, 1시간이 2배이다.
+        // Must match the official price list. A cache write costs 1.25 times for 5 minutes and 2 times for 1 hour.
         near(cost("claude-opus-5-6", (M, 0, M, M), 0, 1.0), 4.0 + 0.2 + 20.0);
         near(cost("claude-opus-5-6", (0, M, 0, 0), 0, 1.0), 5.0);
         near(cost("claude-opus-5-6", (0, M, 0, 0), M, 1.0), 8.0);
         near(cost("claude-opus-5-6", (M, 0, 0, M), 0, 2.0), 48.0);
         near(cost("claude-haiku-4-5-20251001", (0, 0, 0, M), 0, 1.0), 5.0);
         near(cost("claude-sonnet-4-6[1m]", (M, 0, 0, 0), 0, 1.0), 3.0);
-        // 긴 입력은 그 호출 전체가 비싸진다. 캐시에서 읽은 것도 입력의 길이에 든다.
+        // Long input makes the whole call more expensive. Tokens read from the cache count toward the input length too.
         near(cost("claude-haiku-5-5", (0, 0, 100_000, M), 0, 1.0), 0.001 + 0.5);
         near(cost("claude-haiku-5-5", (0, 0, 200_000, M), 0, 1.0), 0.01 + 2.5);
         near(cost("gpt-6.2-sol", (0, 0, 272_000, M), 0, 1.0), 0.0272 + 10.0);

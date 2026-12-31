@@ -1,4 +1,4 @@
-//! 창 없이 도는 수집기. 1분마다 상태를 적고, 하루 한 번 쉬는 시간에 속도를 재고, 나빠지면 알린다.
+//! The collector, which runs without a window. Records the state every minute, measures speed once a day while idle, and notifies when something gets worse.
 use crate::lang::{tr, trf};
 use super::bench::{self, PLAN};
 use super::sample::{CPU, Counters, Processes, busiest};
@@ -20,20 +20,20 @@ use windows::core::w;
 
 const DAY: i64 = 86_400;
 const IDLE: Duration = Duration::from_secs(600);
-/// 로그인 직후에는 다른 프로그램도 바쁘므로 무거운 일을 미룬다.
+/// Other programs are busy right after sign-in, so put off heavy work.
 const SETTLE: i64 = 300;
 
-/// `interval`은 시험할 때만 줄인다.
+/// `interval` is shortened only in tests.
 pub fn run(interval: Duration) {
     let Some(running) = Signal::create(super::COLLECTOR) else { return };
     let Some(folder) = folder() else { return };
     let Ok(mut store) = Store::open(&folder) else { return };
-    // SAFETY: 자기 프로세스의 우선순위만 낮춘다.
+    // SAFETY: lowers only this process's own priority.
     let _ = unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) };
     let Some(mut counters) = Counters::new() else { return };
     let mut processes = Processes::new();
     let mut read_at = SystemTime::now();
-    // 처음 켰을 때는 지난 기록을 바로 보여 준다.
+    // When first turned on, show past records right away.
     let mut history_at = if store.meta("history").is_some() { now() + SETTLE } else { 0 };
     let mut summary_at = 0;
     loop {
@@ -45,7 +45,7 @@ pub fn run(interval: Duration) {
         if now() >= history_at {
             history_at = now() + DAY / 4;
             let folder = folder.clone();
-            // 끌 때 기다리지 않도록 따로 돌린다. 도중에 끝나면 다음에 다시 읽는다.
+            // Runs separately so that turning off does not wait for it. If cut off, it is read again next time.
             thread::spawn(move || history(&folder));
         }
         if running.wait(interval) {
@@ -55,7 +55,7 @@ pub fn run(interval: Duration) {
         let (sample, found) = (counters.sample(battery), processes.read());
         let elapsed = read_at.elapsed().unwrap_or_default();
         read_at = SystemTime::now();
-        // 절전에서 깨어났거나 속도를 재던 구간은 평소 값이 아니다.
+        // A period that includes waking from sleep or a speed test is not a usual value.
         if elapsed > interval.mul_f32(1.5) || Signal::exists(super::BENCH) {
             continue;
         }
@@ -63,14 +63,14 @@ pub fn run(interval: Duration) {
         let quiet = store.recent_cpu(5).is_some_and(|c| c < 20.0) && sample[CPU].is_some_and(|c| c < 20.0) && sample[11].is_none_or(|p| p < 30.0);
         if quiet && !battery && idle() >= IDLE && !full_screen() && !store.benched_today() {
             let _ = measure(&store, &folder, &|| running.wait(Duration::ZERO) || idle() < Duration::from_secs(5));
-            // 재는 동안의 값을 버리고 다시 시작한다.
+            // Drop the values from during the test and start over.
             (_, _) = (counters.read(), processes.read());
             read_at = SystemTime::now();
         }
     }
 }
 
-/// 속도를 재서 저장한다. 다른 곳에서 재고 있거나 멈췄으면 까닭을 돌려준다.
+/// Measures speed and saves it. Returns the reason if a test is already running elsewhere or it was stopped.
 pub fn measure(store: &Store, folder: &Path, stop: &(dyn Fn() -> bool + Sync)) -> Result<(), String> {
     let _measuring = Signal::create(super::BENCH).ok_or(tr("이미 측정하고 있습니다.", "A measurement is already running."))?;
     let mut counters = Counters::new().ok_or(tr("Windows 성능 카운터를 읽지 못했습니다.", "Could not read Windows performance counters."))?;
@@ -80,44 +80,44 @@ pub fn measure(store: &Store, folder: &Path, stop: &(dyn Fn() -> bool + Sync)) -
     store.add_bench(load, &score).map_err(|e| e.to_string())
 }
 
-/// 마지막 키보드나 마우스 입력에서 지난 시간
+/// Time since the last keyboard or mouse input
 fn idle() -> Duration {
     let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    // SAFETY: 크기를 채운 구조체를 넘긴다.
+    // SAFETY: passes a struct with its size filled in.
     let read = unsafe { GetLastInputInfo(&mut last) }.as_bool();
-    // SAFETY: 인수가 없다. 49일마다 0으로 돌아가므로 wrapping_sub로 뺀다.
+    // SAFETY: takes no arguments. It wraps to 0 every 49 days, so subtract with wrapping_sub.
     if read { Duration::from_millis(unsafe { GetTickCount() }.wrapping_sub(last.dwTime).into()) } else { Duration::ZERO }
 }
 
 fn on_battery() -> bool {
     let mut status = SYSTEM_POWER_STATUS::default();
-    // SAFETY: 나가는 포인터는 살아 있는 변수이다.
+    // SAFETY: the out pointer is a live variable.
     unsafe { GetSystemPowerStatus(&mut status) }.is_ok() && status.ACLineStatus == 0
 }
 
-/// 게임 패드로 하는 게임이나 영상은 입력이 없어도 쓰는 중이다. 화면이 잠긴 것은 자리를 비운 것이라 막지 않는다.
+/// Games played with a gamepad and videos are in use even without input. A locked screen means the user is away, so it does not count.
 fn full_screen() -> bool {
-    // SAFETY: 인수가 없다.
+    // SAFETY: takes no arguments.
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| [QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&s))
 }
 
-/// Windows가 남긴 기록에서 새 사건을 가져오고, 하루 한 번 설치된 것이 바뀌었는지 본다.
+/// Takes new events from the Windows logs, and checks once a day whether installed things changed.
 fn history(folder: &Path) {
     let Ok(mut store) = Store::open(folder) else { return };
     let started = now();
-    // 겹치게 읽어도 같은 사건은 한 번만 저장된다.
+    // The same event is stored only once, even if reads overlap.
     let since = store.meta("history").map_or(started - 180 * DAY, |t| t - DAY);
     let Ok(found) = powershell(&format!("$since = {since}\n{}", include_str!("../windows_perf.ps1"))) else { return };
     for event in list(&found["events"]) {
         let (kind, name) = (string(&event["kind"]), string(&event["name"]));
-        // 백신 정의와 Store 앱은 거의 매일 바뀌어 다른 변경을 가린다.
+        // Antivirus definitions and Store apps change almost daily and would hide other changes.
         if !(kind == "update" && (name.contains("KB2267602") || is_store_update(&name))) {
             let _ = store.add_event(event["at"].as_i64().unwrap_or(started), &kind, &name, "");
         }
     }
     for point in list(&found["stability"]) {
         if let (Some(at), Some(value)) = (point["at"].as_i64(), point["value"].as_f64()) {
-            // list가 시각순으로 주므로 그날의 마지막 값이 남는다.
+            // list returns them in time order, so the last value of the day remains.
             let _ = store.add_stability(at, value);
         }
     }
@@ -147,7 +147,7 @@ fn list(value: &Value) -> Vec<Value> {
     items
 }
 
-/// 이름이 같은 것이 여러 개이면 버전을 모두 적는다.
+/// If several have the same name, lists all their versions.
 fn versions(value: &Value) -> BTreeMap<String, String> {
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for item in list(value) {
@@ -161,12 +161,12 @@ fn versions(value: &Value) -> BTreeMap<String, String> {
     found.into_iter().map(|(name, versions)| (name, join(versions))).collect()
 }
 
-/// "9PPFK9B2FP5M-Facebook.Muse"처럼 제품 번호로 시작한다.
+/// Starts with a product ID, like "9PPFK9B2FP5M-Facebook.Muse".
 fn is_store_update(name: &str) -> bool {
     name.split_once('-').is_some_and(|(id, _)| id.len() == 12 && id.starts_with('9') && id.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
 }
 
-/// 항목마다 나빠졌을 때 한 번만 알리고, 나아지면 다음에 다시 알릴 수 있게 한다.
+/// Notifies once when a metric gets worse, and allows another notice after it recovers.
 fn alert(store: &Store) {
     let mut worse = vec![];
     for (metric, verdict, _) in store.verdicts().unwrap_or_default() {
@@ -186,9 +186,9 @@ fn alert(store: &Store) {
     }
 }
 
-/// 알림 영역의 아이콘으로 알린다. 아이콘은 알림이 떠 있는 동안만 둔다.
+/// Notifies through a notification area icon. The icon stays only while the notice is shown.
 fn notify(title: &str, text: &str) -> bool {
-    // SAFETY: 메시지 전용 창과 아이콘을 이 함수 안에서 만들고 지운다. 문자열은 배열 길이에 맞춰 자르고 끝을 0으로 남긴다.
+    // SAFETY: the message-only window and the icon are created and removed in this function. Strings are cut to the array length and end with 0.
     unsafe {
         let Ok(window) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Knoll"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) else { return false };
         let mut data = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: window, uFlags: NIF_INFO | NIF_ICON, dwInfoFlags: NIIF_WARNING, ..Default::default() };
@@ -211,7 +211,7 @@ fn notify(title: &str, text: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// 실제 알림이 뜨므로 직접 부를 때만 실행한다.
+    /// Shows a real notification, so it runs only when called directly.
     #[test]
     #[ignore]
     fn shows_a_notification() {

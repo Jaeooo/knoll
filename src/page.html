@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'; img-src data:">
 <title>Knoll</title>
 <style>
-/* 값과 쓰임은 DESIGN.md에 적는다. */
+/* Values and their uses are described in DESIGN.md. */
 @font-face { font-family: "Pretendard Variable"; src: url("/font.woff2") format("woff2"); font-weight: 45 920; }
 :root {
   color-scheme: light dark;
@@ -69,7 +69,7 @@ main { container-type: inline-size; display: flex; flex-direction: column; min-w
 .search input { flex: 1; min-width: 0; height: 100%; padding: 0; color: var(--ink); outline: 0; }
 .search input::placeholder { color: var(--muted); }
 .search input::-webkit-search-cancel-button { display: none; }
-/* 본문이 좁으면 돋보기만 두고, 누르면 다른 버튼을 가리고 왼쪽으로 펼친다. 검색어가 남아 있으면 돋보기에 밑줄을 둔다. */
+/* When the content is narrow, show only the magnifier; clicking it covers the other buttons and opens to the left. If a search term is left, the magnifier is underlined. */
 @container (max-width: 760px) {
   .search { position: relative; z-index: 3; width: 32px; margin-left: 0; padding: 0 var(--s2); overflow: hidden; border-color: transparent; }
   .search:has(input:not(:placeholder-shown)) { border-color: var(--muted); color: var(--ink); }
@@ -79,11 +79,11 @@ main { container-type: inline-size; display: flex; flex-direction: column; min-w
 }
 #warnings { margin: 0 var(--s6) var(--s2); }
 #warnings ul { padding: var(--s1) 0 0 var(--s4); }
-/* 스크롤 막대 자리를 늘 비우고 그만큼 오른쪽 여백을 줄여(아래 스크립트) 화면마다 오른쪽 끝을 맞춘다. */
+/* Always reserve room for the scroll bar and reduce the right padding by that much (script below), so that every screen ends at the same right edge. */
 #list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 var(--s4) var(--s6); scrollbar-width: thin; scrollbar-color: var(--control-line) transparent; }
 #list h2 { position: sticky; top: 0; z-index: 1; background: var(--canvas); font: 500 12px/16px var(--font-ui); color: var(--muted); padding: var(--s4) var(--s2) var(--s2); }
 #list h2:first-child, #list .graph + h2 { padding-top: var(--s2); }
-/* 구역 제목은 그 안의 이름보다 진하게, 목록 안의 묶음 제목은 흐리게 둔다. */
+/* Section titles are stronger than the names inside them; group titles within a list are muted. */
 #list section > h2, #list:has(> .perf-bar) h2 { font: 600 13px/16px var(--font-ui); color: var(--ink); }
 .row { --icon: ; --meta: minmax(0, 168px); --bar: ; display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) var(--meta) var(--bar) 72px; gap: 0 var(--s4); align-items: center; width: 100%; min-height: 48px; padding: 6px var(--s2); text-align: left; content-visibility: auto; contain-intrinsic-height: auto 48px; }
 .row.with-icon { --icon: 24px; column-gap: var(--s3); }
@@ -110,21 +110,21 @@ main { container-type: inline-size; display: flex; flex-direction: column; min-w
 .share, .fill { display: block; background: var(--muted); border-radius: 0 2px 2px 0; }
 .share { height: 4px; min-width: 2px; opacity: .6; }
 .graph, section:has(> .hint) { margin-bottom: var(--s6); }
-/* 이름을 막대 위에 얹는다. 짧은 막대에서는 이름이 막대 밖으로 이어진다. */
+/* The name sits on top of the bar. On a short bar it runs past the end. */
 .bar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: center; width: 100%; height: 32px; margin-bottom: 2px; padding: 0 var(--s2); text-align: left; }
 .bar-row .track { position: relative; display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 var(--s2); }
 .bar-row .fill { position: absolute; inset: 0 auto 0 0; min-width: 2px; border-radius: 5px; background: var(--hover); transition: background var(--ease); }
 .bar-row:hover .fill { background: var(--control-line); }
 .bar-row .clip { position: relative; }
 .bar-row .caption { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* 칸마다 바탕색 테두리 1px이 있어 그만큼 밖으로 낸다. */
+/* Each tile has a 1px border in the background color, so extend outward by that much. */
 .map { position: relative; margin: 0 7px; }
 .map .part, .map .cell { position: absolute; }
 .map .part { display: flex; flex-direction: column; }
 .map .part > button { overflow: hidden; white-space: nowrap; display: flex; gap: var(--s2); height: 24px; flex: none; align-items: center; padding: 0 var(--s1); margin: 0 2px 0 -3px; font: 500 12px/16px var(--font-ui); color: var(--muted); text-align: left; }
 .map .part > button:hover, .small-parts button:hover { background: var(--row-hover); }
 .map .cells { position: relative; flex: 1; }
-/* 칸이 작으면 글자를 숨긴다. 이름은 title에 남는다. */
+/* Hide the text in small tiles. The name stays in title. */
 .map .cell { container-type: size; padding: 0; border: 1px solid var(--canvas); border-radius: 5px; background: var(--hover); background-clip: padding-box; text-align: left; overflow: hidden; }
 .map .cell:hover, .map .cell[aria-current=true] { background-color: var(--control-line); }
 .map .cell.rest { color: var(--muted); }
@@ -154,7 +154,7 @@ main { container-type: inline-size; display: flex; flex-direction: column; min-w
 #detail .columns { gap: 2px; }
 #detail .column .caption { font-size: 10px; }
 .empty { padding: var(--s8) var(--s2); color: var(--muted); }
-/* 보일 것이 없는 화면은 가운데에 아이콘, 제목, 한 문장, 버튼을 둔다. */
+/* A screen with nothing to show has an icon, a title, one sentence and a button in the center. */
 .blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); min-height: 100%; padding: var(--s6) var(--s4) 72px; text-align: center; }
 .blank svg { width: 32px; height: 32px; stroke-width: 1; color: var(--muted); margin-bottom: var(--s2); }
 #list .blank h2 { position: static; font: 600 16px/24px var(--font-ui); color: var(--ink); padding: 0; }
@@ -174,7 +174,7 @@ main { container-type: inline-size; display: flex; flex-direction: column; min-w
 .action { height: 32px; padding: 0 var(--s3); border: 1px solid var(--control-line); }
 .action:hover:enabled { background: var(--hover); }
 .action.danger { color: var(--danger); }
-/* 확인 창과 빈 화면에서 하려던 일은 채운 버튼 하나로 보인다. */
+/* In confirmation dialogs and empty screens, the intended action is the single filled button. */
 .action.primary { background: var(--ink); border-color: var(--ink); color: var(--canvas); font-weight: 600; }
 .action.primary.danger { background: var(--danger); border-color: var(--danger); }
 .action.primary:hover:enabled { opacity: .88; }
@@ -313,12 +313,12 @@ dialog .error { color: var(--danger); white-space: pre-line; }
 <dialog id="ask" aria-labelledby="ask-title"></dialog>
 <script>
 const $ = (id) => document.getElementById(id);
-// 언어는 Rust가 html의 lang에 적어 보낸다. 고정된 글의 영어는 data-en 속성에 있다.
+// Rust writes the language into the html lang. The English for fixed text is in the data-en attribute.
 const EN = document.documentElement.lang === 'en', LOCALE = EN ? 'en-US' : 'ko-KR', L = (ko, en) => EN ? en : ko;
 if (EN) for (const n of document.querySelectorAll('*')) for (const { name, value } of [...n.attributes]) {
   if (name === 'data-en') n.textContent = value; else if (name.startsWith('data-en-')) n.setAttribute(name.slice(8), value);
 }
-// Rust가 보내는 글과 비교하는 값이다. lang.rs의 시험이 양쪽에 같은 글이 있는지 확인한다.
+// Values compared with text sent by Rust. A test in lang.rs checks that both sides have the same text.
 const REMOVE = L('제거', 'Remove'), ON = L('켜기', 'Turn on'), OFF = L('끄기', 'Turn off'), SERVICE = L('서비스', 'Service'), CACHE = L('캐시', 'Cache');
 const PLUGIN = L('플러그인 ', 'Plugin '), BEHIND = L('플러그인이 뒤에서 쓴 양', 'Plugins in the background'), BY_PROJECT = L('프로젝트별', 'By project');
 const MINUTES = L('분', 'min'), TIMES = L('번', 'times');
@@ -332,16 +332,16 @@ const icon = (name) => {
 $('list').style.paddingRight = `calc(var(--s4) - ${$('list').offsetWidth - $('list').clientWidth}px)`;
 let sections = [], all = [], tab = 'all', sort = 'name', selected = null;
 
-// 날짜는 "YYYY-MM-DD", ISO 시각, epoch 밀리초 중 하나로 온다.
+// Dates come as "YYYY-MM-DD", an ISO time or epoch milliseconds.
 const day = (v) => (!v ? '' : typeof v === 'string' && v.length === 10 ? v : new Date(v).toLocaleDateString('sv-SE')).replaceAll('-', L('.', '-'));
-// "3일 전"처럼 적는다. 하루보다 짧으면 오늘이다.
+// Written like "3 days ago". Less than a day is today.
 const ago = (at) => {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5), say = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto', style: 'short' });
   return days < 30 ? say.format(-days, 'day') : days < 365 ? say.format(-Math.floor(days / 30), 'month') : say.format(-Math.floor(days / 365), 'year');
 };
 const lastOpened = (i) => i.running ? L('실행 중', 'Running') : i.opened ? ago(i.opened) : '';
 const inside = (p) => all.filter((x) => ['skills', 'mcp'].includes(x.section) && x.source.split(', ').includes(PLUGIN + p.name));
-const opened = new Set(); // 펼쳐 둔 플러그인. 분류를 옮기거나 다시 읽어도 유지한다.
+const opened = new Set(); // Expanded plugins. Kept when switching categories or reloading.
 const bytes = (n) => {
   if (n == null) return '';
   const unit = n >= 2 ** 30 ? [2 ** 30, 'GB'] : n >= 2 ** 20 ? [2 ** 20, 'MB'] : [2 ** 10, 'KB'];
@@ -351,7 +351,7 @@ const bytes = (n) => {
 const usage = (u) => !u ? '' : u.count ? L(`${u.count.toLocaleString(LOCALE)}회 사용`, `Used ${plural(u.count, 'time')}`) : L('사용 기록 없음', 'No recorded use');
 const key = (i) => [i.section, i.name, i.path, i.source].join('|');
 
-// 왼쪽 막대의 묶음. 둘 이상이면 제목 아래에 작은 탭으로 나눈다.
+// The groups in the left bar. A group with two or more categories splits into small tabs below the title.
 const GROUPS = [
   { label: L('전체', 'All'), icon: 'all', ids: ['all'] }, { label: L('앱', 'Apps'), icon: 'apps', ids: ['apps'] },
   { label: L('개발', 'Dev'), icon: 'packages', ids: ['projects', 'dev', 'packages'] }, { label: 'AI', icon: 'skills', ids: ['skills', 'plugins', 'mcp', 'usage'] },
@@ -361,14 +361,14 @@ let menu = [];
 function openTab(id) {
   if ((id === 'perf') !== (tab === 'perf')) show(null);
   tab = id;
-  menu.find((g) => g.ids.includes(id)).last = id; // 묶음으로 돌아오면 보던 분류를 다시 연다.
+  menu.find((g) => g.ids.includes(id)).last = id; // Coming back to a group reopens the category last viewed.
   if (id === 'usage') readUsage();
   if (id !== 'apps' && sort === 'opened') sort = 'name';
   draw(); $('list').scrollTop = 0;
 }
 function drawTabs(hits) {
   const number = (id) => id === 'all' ? hits.filter((i) => i.section !== 'usage').length : id === 'perf' ? perfData?.metrics?.filter((m) => m.state === 'bad').length || '' : hits.filter((i) => i.section === id).length;
-  // 사용량은 줄의 수에 뜻이 없어 7일 비용을 적는다.
+  // The number of rows means nothing for usage, so show the 7-day cost.
   const spent = once(hits.filter((i) => i.section === 'usage')).reduce((n, i) => n + i.used.cost, 0);
   for (const b of $('tabs').children) {
     b.setAttribute('aria-pressed', b.group.ids.includes(tab));
@@ -391,7 +391,7 @@ function scan() {
   $('when').textContent = L('읽는 중', 'Reading');
   window.ipc.postMessage('scan');
 }
-// 사용 기록은 수 GB일 수 있어 화면을 열 때 읽는다.
+// Usage records can be several GB, so read them when the screen is opened.
 let usageState = '';
 const count = (n) => new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 const total = (u) => u.input + u.write + u.read + u.output;
@@ -399,9 +399,9 @@ const tokens = (u) => L(`${count(total(u))} 토큰`, `${count(total(u))} tokens`
 const dollars = (n) => n > 0 && n < 0.01 ? L('$0.01 미만', 'Under $0.01') : new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: n < 1000 ? 2 : 0 }).format(n);
 const wholeDollars = (n) => n < 1 ? '<$1' : `$${Math.round(n).toLocaleString(LOCALE)}`;
 const cost = (u) => u.unpriced === u.calls ? L('가격 모름', 'No price') : dollars(u.cost);
-// 프로젝트별은 모델별을 다른 기준으로 나눈 것이라 더하지 않는다.
+// By project is the same usage as by model, split another way, so do not add it.
 const once = (items) => items.filter((i) => i.source !== BY_PROJECT);
-// 앱을 켜거나 다시 읽을 때 목록과 함께 읽는다. 읽는 동안에는 지난 값을 보인다.
+// Read together with the list on start and on reload. Show the previous values while reading.
 function readUsage(again) {
   if (usageState === 'reading' || (usageState && !again) || !sections.some((s) => s.id === 'usage')) return;
   usageState = 'reading';
@@ -414,14 +414,14 @@ function used(items) {
   draw();
 }
 function putUsage(items) {
-  if (items.some((i) => i.used?.cost === undefined)) return; // 비용을 세기 전의 앱이 남긴 값
+  if (items.some((i) => i.used?.cost === undefined)) return; // Values left by a version from before costs were counted
   all = all.filter((i) => i.section !== 'usage').concat(items.map((i) => prepare({ ...i, version: cost(i.used),
     detail: L(`${tokens(i.used)}, 호출 ${i.used.calls.toLocaleString(LOCALE)}회`, `${tokens(i.used)}, ${plural(i.used.calls, 'call')}`) }, { id: 'usage', label: L('사용량', 'Usage') })));
 }
 const prepare = (i, s) => ({ ...i, date: day(i.date), section: s.id, label: s.label,
   hay: [i.name, i.detail, i.version, i.source, i.path].join(' ').toLowerCase() });
 
-// Rust가 읽기를 마치면 호출한다.
+// Called by Rust when reading is done.
 function render(data, old) {
   sections = [{ id: 'all', label: L('전체', 'All') }, ...data.sections];
   all = data.sections.flatMap((s) => s.items.map((i) => prepare(i, s))).concat(all.filter((i) => i.section === 'usage'));
@@ -431,7 +431,7 @@ function render(data, old) {
   $('when').textContent = L(`${clock}에 읽음`, `Read at ${clock}`);
   $('warnings').hidden = !data.warnings.length;
   $('warnings').querySelector('ul').replaceChildren(...data.warnings.map((w) => el('li', '', w)));
-  // 이 PC에 없는 분류는 빼고, 남은 것이 없는 묶음은 보이지 않는다.
+  // Leave out categories this PC does not have, and hide groups with nothing left.
   menu = GROUPS.map((g) => ({ ...g, ids: g.ids.filter((id) => sections.some((s) => s.id === id)) })).filter((g) => g.ids.length);
   $('tabs').replaceChildren(...menu.map((g) => {
     const b = el('button'); b.type = 'button'; b.title = g.label; b.group = g;
@@ -445,12 +445,12 @@ function render(data, old) {
   if (!old) readUsage(true);
   draw();
 }
-// 창을 열 때 마지막 목록을 먼저 보인다. 지우는 단추는 새로 읽은 뒤에 나온다.
+// When the window opens, show the last list first. Delete buttons appear after the new read.
 function earlier(saved) {
   putUsage(saved.usage); render(saved.list, true); fill(saved.sizes, saved.plugins);
   $('refresh').disabled = true; $('when').textContent = L('지난 목록, 새로 읽는 중', 'Last list, refreshing');
 }
-// 폴더 용량과 플러그인 정보는 오래 걸려 목록을 보인 뒤에 나눠서 온다.
+// Folder sizes and plugin details take long, so they arrive in parts after the list is shown.
 function fill(sizes, plugins) {
   for (const i of all) {
     i.size ??= sizes[i.path];
@@ -460,9 +460,9 @@ function fill(sizes, plugins) {
   draw();
 }
 
-// 출처가 몇 가지로 모이는 분류만 출처별로 묶는다.
+// Group by source only in categories whose sources fall into a few kinds.
 const groupOf = (i) => tab === 'all' ? i.label : i.section === 'startup' && i.missing ? L('파일이 없는 등록', 'Program file missing') : ['apps', 'packages', 'dev', 'skills', 'mcp', 'startup', 'ports', 'env', 'usage'].includes(tab) ? i.source : '';
-// 버전이 있는 분류는 버전을, 스킬 화면은 사용 횟수를, 나머지는 출처를 보인다. 묶음 제목이 출처이면 행에서 되풀이하지 않는다.
+// Show the version where a category has one, the use count on the skills screen, and the source elsewhere. If the group title is the source, do not repeat it in the row.
 const metaOf = (i) => ['apps', 'packages', 'dev', 'plugins', 'startup', 'ports', 'env'].includes(i.section) ? i.version : i.section === 'usage' ? '' : tab === 'skills' && i.usage ? usage(i.usage) : sort === 'name' && groupOf(i) === i.source ? '' : i.source;
 
 function blank(name, title, text, ...more) {
@@ -486,19 +486,19 @@ function draw() {
     (tab === 'usage' ? b.used.cost - a.used.cost || total(b.used) - total(a.used) : sort === 'date' ? b.date.localeCompare(a.date) : sort === 'size' ? (b.size ?? -1) - (a.size ?? -1) : sort === 'opened' ? (a.running ? 9e15 : a.opened ?? 1e16) - (b.running ? 9e15 : b.opened ?? 1e16) : 0) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
   $('title').textContent = menu.find((g) => g.ids.includes(tab))?.label;
   $('count').textContent = tab === 'usage' ? usageState === 'reading' && shown.length ? L('최근 7일, 새로 읽는 중', 'Last 7 days, refreshing') : L('최근 7일, API 정가 기준', 'Last 7 days at API prices') : L(`${shown.length}개`, plural(shown.length, 'item'));
-  // 전체는 검색할 때만 목록을 보이고 평소에는 요약만 보인다.
+  // All shows a list only while searching, and otherwise just the summary.
   const home = tab === 'all' && !words.length;
   document.querySelector('[data-sort=opened]').hidden = tab !== 'apps';
-  $('sort').hidden = home || tab === 'usage'; // 사용량은 언제나 많이 쓴 순서로 보인다.
+  $('sort').hidden = home || tab === 'usage'; // Usage is always sorted by most used.
   bulk = shown.filter((i) => bulkAction(i)); $('several').hidden = home || bulk.length < 2;
-  // 최근순과 용량순은 전체를 한 줄로 비교하는 보기라 묶지 않는다.
+  // Sorting by recent or size compares everything in one list, so do not group.
   largest = Map.groupBy(shown, (i) => tab === 'usage' ? i.source : '');
-  // 견줄 것이 없으면 막대를 그리지 않는다.
+  // Draw no bars when there is nothing to compare.
   for (const [k, v] of largest) { const some = v.map(weight).filter(Boolean); largest.set(k, some.length > 1 ? Math.max(...some) : 0); }
   barred = !home && [...largest.values()].some(Boolean);
   $('list').classList.toggle('shares', barred);
   const groups = Map.groupBy(shown, sort === 'name' || tab === 'usage' ? groupOf : () => '');
-  // 묶음은 Rust가 읽은 차례를 따른다. 스킬은 직접 넣은 것이 먼저 온다.
+  // Groups follow the order Rust read them in. For skills, the ones the user added come first.
   const first = (g) => all.findIndex((i) => (tab === 'all' || i.section === tab) && groupOf(i) === g);
   const order = [...groups.keys()].sort((a, b) => first(a) - first(b));
   const nodes = home ? summary(shown) : order.flatMap((g) => {
@@ -509,26 +509,26 @@ function draw() {
     if (!g) return items.map(row);
     const head = el('h2');
     if (!g.startsWith(PLUGIN) || items.length < 2) { head.textContent = title; return [head, ...items.map(row)]; }
-    // 검색 중에는 찾은 스킬이 가려지지 않게 펼친다.
+    // While searching, expand so that matching skills are not hidden.
     const box = el('div'); box.append(...items.map(row));
     head.append(foldButton(g, box, title, words.length > 0));
     return [head, box];
   });
   $('list').classList.toggle('no-meta', !shown.some((i) => metaOf(i)));
   const focused = document.activeElement?.item, kind = document.activeElement?.classList[0], scrolled = $('list').scrollTop;
-  // 검색 중에는 찾은 항목이 바로 보이게 그래프를 접는다.
+  // While searching, fold the graph so that matches show right away.
   const top = words.length ? null : graph(shown);
   if (top) nodes.unshift(top);
   if (home) nodes.unshift(...[advicePart(), checks()].filter(Boolean));
   $('home').hidden = !home; $('past').hidden = !past.length; $('advise').hidden = !advisers.length; $('advise').disabled = !!waiting;
   $('list').replaceChildren(...(nodes.length ? nodes : [tab === 'usage' && usageState !== 'done' ? el('p', 'empty', L('사용 기록을 읽고 있습니다. 기록이 많으면 수십 초 걸립니다.', 'Reading usage history. This can take a while if there is a lot of it.')) : words.length ? blank('search', L('검색 결과가 없습니다', 'No results'), L('다른 이름이나 경로로 찾아보세요.', 'Try another name or path.')) : blank(tab, L('찾은 항목이 없습니다', 'Nothing found'), L('이 PC에는 이 분류에 해당하는 것이 없습니다.', 'This PC has nothing in this category.'))]));
-  // 새로 그려도 읽던 자리와 포커스를 유지한다.
+  // Keep the reading position and focus after redrawing.
   $('list').scrollTop = scrolled;
   if (focused) [...document.querySelectorAll(`.${kind}`)].find((r) => key(r.item) === key(focused))?.focus({ preventScroll: true });
 }
-// ---- AI에게 묻기
+// ---- Ask AI
 const ADVISERS = { claude: ['Claude Code', 'Anthropic'], codex: ['Codex', 'OpenAI'] };
-// 목록에 대한 답은 advice에, 성능에 대한 답은 why에 둔다. 한 번에 하나만 묻고, 기다리는 것을 waiting이 가리킨다.
+// Answers about the list go in advice, answers about performance in why. Only one question at a time; waiting points to the pending one.
 let advisers = [], adviser = '', advice = null, why = null, waiting = null;
 $('advise').onclick = () => askAdviser();
 function askAdviser(about) {
@@ -554,14 +554,14 @@ function askAdviser(about) {
   };
   load();
 }
-// Rust가 부른다.
+// Called by Rust.
 function advicePreview(text) { const box = $('advice-text'); if (box) box.textContent = text; }
 function advised(answer, error) {
   if (!waiting) return advicePreview(error);
   Object.assign(waiting, answer, { error, done: true }); waiting = null;
   showWhy(); draw();
 }
-// 성능 상세의 답. 물은 순간이나 항목을 다시 열면 그대로 보인다.
+// The answer in a performance detail. Reopening the moment or metric it was about shows it again.
 function whyPart(about) {
   const part = el('div'), same = why && JSON.stringify(why.about) === JSON.stringify(about), name = same && ADVISERS[why.tool][0];
   part.id = 'why'; part.about = about;
@@ -584,7 +584,7 @@ function advicePart() {
   const some = advice.suggestions.filter((s) => s.action).map((s) => all.find((x) => key(x) === key(s))).filter((i) => i && bulkAction(i)), several = el('button', 'action more', L('여러 개 정리', 'Clean up several'));
   several.type = 'button'; several.onclick = () => askSeveral(some);
   part.append(el('p', '', advice.summary), ...advice.suggestions.flatMap((s) => {
-    // 이미 치운 항목은 다시 읽은 목록에 없다.
+    // Items already cleaned up are not in the reloaded list.
     const i = all.find((x) => key(x) === key(s));
     if (!i) return [];
     const line = el('div', 'advice'), b = el('button', 'hint'), text = el('span'), action = i.actions.find((a) => s.action === 'off' ? a.label === OFF : s.action && a.label !== OFF && a.label !== ON);
@@ -595,12 +595,12 @@ function advicePart() {
   }), ...(some.length > 1 ? [several] : []), el('p', 'caption', L(`AI의 판단은 틀릴 수 있으니 지우기 전에 확인해 주세요. 입력 ${count(advice.input)}, 출력 ${count(advice.output)} 토큰을 썼습니다.`, `AI can be wrong, so check before removing anything. Used ${count(advice.input)} input and ${count(advice.output)} output tokens.`)));
   return part;
 }
-// 손볼 만한 것이 있을 때만 전체 화면 맨 위에 보인다. 누르면 그 분류로 간다.
+// Shown at the top of the All screen only when something is worth attention. Clicking goes to that category.
 function checks() {
   const names = (list) => list.map((i) => i.label && !i.section ? i.label : i.name).join(', '), week = Date.now() / 1000 - 7 * 86400;
   const bad = perfData?.metrics?.filter((m) => m.state === 'bad') ?? [], moments = perfData?.moments?.filter((m) => m.kind !== 'mark' && m.at > week) ?? [];
   const gone = all.filter((i) => i.section === 'startup' && i.missing && !i.off);
-  // 훅과 MCP 서버는 사용 횟수에 잡히지 않으므로 스킬만 든 플러그인에서만 말할 수 있다.
+  // Hooks and MCP servers do not count as uses, so this can only be said of plugins that hold nothing but skills.
   const idle = all.filter((i) => i.section === 'plugins' && !i.off && i.tokens && !i.hooks && inside(i).length && inside(i).every((x) => x.usage && !x.usage.count));
   const old = all.filter((i) => i.section === 'apps' && i.opened && !i.running && Date.now() - i.opened > 90 * 864e5 && i.actions.length).sort((a, b) => a.opened - b.opened);
   const left = past.filter((d) => d.left.length && Date.now() - d.at < 7 * 864e5);
@@ -619,9 +619,9 @@ function checks() {
   }));
   return part;
 }
-// 전체 화면의 그림 아래에 두는 두 묶음. 무엇이 새로 들어왔고 무엇을 치울 수 있는지 보인다.
+// The two groups below the picture on the All screen. They show what is new and what can be cleaned up.
 function summary(items) {
-  // 플러그인을 갱신하면 안에 든 스킬의 날짜가 모두 바뀌므로 플러그인만 보인다.
+  // Updating a plugin changes the dates of all skills inside it, so show only the plugin.
   const recent = items.filter((i) => ['apps', 'packages', 'skills', 'plugins'].includes(i.section) && i.date && !i.source.startsWith(PLUGIN)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
   const spare = items.filter((i) => i.section === 'dev' && i.size && i.actions.some((a) => a.kind === 'trash')).sort((a, b) => b.size - a.size);
   const box = (title, list, value) => {
@@ -635,7 +635,7 @@ function summary(items) {
   if (spare.length) { const sum = bytes(spare.reduce((n, i) => n + i.size, 0)); board.append(box(L(`다시 만들 수 있는 폴더 ${sum}`, `Folders that can be rebuilt, ${sum}`), spare.slice(0, 5), (i) => bytes(i.size))); }
   return board.children.length ? [board] : [];
 }
-// 7일 전과 견주어 바뀐 것. 아직 견줄 목록이 없거나 바뀐 것이 없으면 최근 바뀐 항목을 대신 보인다.
+// What changed compared with 7 days ago. If there is no list to compare with yet or nothing changed, show recently changed items instead.
 let changes = null;
 function changed(data) { changes = data; draw(); }
 function changePart() {
@@ -654,8 +654,8 @@ function changePart() {
   if (more) { const b = el('button', 'action more', L(`${list.length}개 모두 보기`, `Show all ${list.length}`)); b.type = 'button'; b.onclick = () => { perfOpened.add('changes'); draw(); }; part.append(b); }
   return part;
 }
-// ---- 목록 위의 그래프
-// 가로 막대는 [이름, 값, 보일 글자, 눌렀을 때 할 일]의 목록으로 그린다. 견줄 것이 둘보다 적으면 그리지 않는다.
+// ---- Graphs above the list
+// Bars are drawn from a list of [name, value, text to show, action on click]. Nothing is drawn with fewer than two to compare.
 function bars(title, entries) {
   entries = entries.filter((e) => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
   if (entries.length < 2) return null;
@@ -669,8 +669,8 @@ function bars(title, entries) {
   }));
   return box;
 }
-// 넓이가 값에 비례하는 칸으로 나눈다. 세로선이 위아래로 곧게 이어지도록 기둥으로만 나누고 기둥 안에서 쌓는다.
-// 칸이 정사각형에 가까워지는 동안만 한 기둥에 더 쌓는다. values는 큰 것부터 오되 나머지를 모은 마지막 값은 더 클 수 있다. 결과는 [x, y, 너비, 높이]이다.
+// Splits an area into tiles proportional to their values. Splits only into columns and stacks inside them, so that vertical lines run straight from top to bottom.
+// Keeps stacking in a column only while the tiles get closer to square. values come largest first, but the last one, which collects the rest, may be larger. The result is [x, y, width, height].
 function pillars(values, w, h) {
   const out = [], scale = w * h / values.reduce((n, v) => n + v, 0);
   let x = 0;
@@ -684,7 +684,7 @@ function pillars(values, w, h) {
   }
   return out;
 }
-// 용량을 칸의 넓이로 보인다. parts는 [이름, 항목 [값, 항목], 이름을 눌렀을 때 할 일, 나머지 칸을 눌렀을 때 할 일]의 목록이다.
+// Shows sizes as tile areas. parts is a list of [name, items [value, item], action on clicking the name, action on clicking the rest tile].
 function sizeMap(title, parts) {
   const sum = (list) => list.reduce((n, e) => n + e[0], 0), W = Math.max($('list').offsetWidth - 46, 200);
   parts = parts.map(([name, entries, go, more]) => ({ name, entries: entries.filter((e) => e[0] > 0).sort((a, b) => b[0] - a[0]), go, more })).filter((p) => p.entries.length);
@@ -693,7 +693,7 @@ function sizeMap(title, parts) {
   const pieces = parts.reduce((n, p) => n + p.entries.length, 0), H = pieces < 6 ? 136 : 264;
   if (pieces < 2) return null;
   parts.sort((a, b) => b.sum - a.sum);
-  // 그려도 보이지 않을 만큼 작은 묶음은 그림 아래에 이름과 용량만 적는다.
+  // Groups too small to see in the picture are listed below it with just a name and size.
   const large = parts.filter((p) => p.sum >= whole * 0.03), small = parts.filter((p) => !large.includes(p));
   const place = (node, [x, y, w, h], tw, th) => { node.style.cssText = `left:${x / tw * 100}%;top:${y / th * 100}%;width:${w / tw * 100}%;height:${h / th * 100}%`; return node; };
   const map = el('div', 'map');
@@ -701,7 +701,7 @@ function sizeMap(title, parts) {
   const boxes = pillars(large.map((p) => p.sum), W, H);
   map.append(...large.map((p, n) => {
     const [, , w, h] = boxes[n], part = el('div', 'part'), cells = el('div', 'cells'), inner = Math.max(p.name ? h - 24 : h, 1);
-    // 이름이 들어가지 않는 칸이 없을 때까지 작은 항목부터 나머지로 옮긴다. 나머지는 합이 커도 항목이 아니므로 언제나 오른쪽 아래 끝에 둔다.
+    // Move items into the rest, smallest first, until every tile fits its name. The rest is not an item, so it always goes at the bottom right even when its total is large.
     const shown = p.entries.slice(0, 24);
     let rest, values, spots;
     for (;; shown.pop()) {
@@ -712,7 +712,7 @@ function sizeMap(title, parts) {
     }
     cells.append(...values.map((value, i) => {
       const item = shown[i]?.[1], b = el('button', item ? 'cell' : 'cell rest'), text = el('span'), name = item ? item.name : L(`그 외 ${rest.length}개`, `${rest.length} more`);
-      // 목록에 같은 항목이 있으므로 Tab으로는 지나친다.
+      // The list has the same items, so Tab skips these.
       b.type = 'button'; b.tabIndex = -1; b.title = `${name} ${bytes(value)}`; b.onclick = item ? () => show(item) : p.more;
       if (item) { b.item = item; b.setAttribute('aria-current', !!selected && key(item) === key(selected)); }
       text.append(el('span', 'clip', name), el('span', 'caption clip', bytes(value))); b.append(text);
@@ -731,7 +731,7 @@ function sizeMap(title, parts) {
   }
   return box;
 }
-// 기록은 지금부터 거꾸로 7일치라서 첫날은 일부만 들어 있다.
+// The records cover 7 days back from now, so the first day is only partly there.
 function byDay(items) {
   const days = new Map();
   for (let n = 7; n >= 0; n--) { const d = new Date(); d.setDate(d.getDate() - n); days.set(day(d.getTime()), 0); }
@@ -753,9 +753,9 @@ const within = (dir, path) => path.toLowerCase().replaceAll('\\', '/').startsWit
 function graph(items) {
   const sums = (list, name, value) => [...Map.groupBy(list, name)].map(([k, v]) => [k, v.reduce((n, i) => n + value(i), 0)]);
   const bySize = () => document.querySelector('[data-sort=size]').click(), sized = (list) => list.map((i) => [i.size ?? 0, i]);
-  // 자동 실행과 포트의 경로는 앱 폴더와 겹쳐 두 번 세게 된다.
+  // Paths of startup entries and ports overlap app folders and would be counted twice.
   if (tab === 'all') return sizeMap(L('용량', 'Size'), [...Map.groupBy(items.filter((i) => !['startup', 'ports'].includes(i.section)), (i) => i.section)].map(([id, v]) => [sections.find((s) => s.id === id).label, sized(v), () => openTab(id), () => openTab(id)]));
-  // 용량순에서는 목록의 막대가 같은 것을 보인다.
+  // When sorted by size, the bars in the list show the same thing.
   if (['apps', 'packages', 'plugins'].includes(tab)) return sort === 'size' ? null : sizeMap(L('용량', 'Size'), [['', sized(items), null, bySize]]);
   if (tab === 'dev') return sizeMap(L('용량', 'Size'), [...Map.groupBy(items, (i) => i.source)].map(([k, v]) => [k, sized(v), () => [...document.querySelectorAll('#list > h2')].find((h) => h.textContent.startsWith(k))?.nextElementSibling?.scrollIntoView({ block: 'center' }), bySize]));
   if (tab === 'skills') return bars(L('많이 쓴 스킬', 'Most used skills'), items.map((i) => [i.name, i.usage?.count, usage(i.usage), () => show(i)]));
@@ -767,7 +767,7 @@ function graph(items) {
   if (tab === 'usage' && items.length) return columns(L('날짜별 비용', 'Cost by day'), byDay(once(items)));
   return null;
 }
-// 아이콘을 읽지 못한 앱과 다른 분류의 항목은 분류 아이콘으로 자리를 채워 글자 줄을 맞춘다.
+// Apps whose icon could not be read and items in other categories get the category icon, so that the text lines up.
 function appIcon(i) {
   const box = el('span', 'app-icon');
   if (i.icon) { const img = el('img'); img.alt = ''; img.src = i.icon; box.append(img); } else box.append(icon(i.section));
@@ -790,10 +790,10 @@ function pluginRow(p) {
   const group = el('div'); group.append(holder, box);
   return group;
 }
-// 행의 막대가 견주는 값. 토큰은 합계가 겹치지 않는 묶음 안에서만 견준다.
+// The value a row's bar compares. Tokens are compared only within a group whose totals do not overlap.
 let largest = new Map(), barred = false;
 const weight = (i) => tab === 'usage' ? i.used.cost : tab === 'dev' || sort === 'size' ? i.size ?? 0 : 0;
-// 막대가 없는 행에도 빈 칸을 두어 숫자 줄을 맞춘다.
+// Rows without a bar get an empty cell too, so that the numbers line up.
 function shareBar(i) {
   const cell = el('span'), most = largest.get(tab === 'usage' ? i.source : ''), bar = el('span', 'share');
   if (most && weight(i)) { bar.style.width = `${Math.min(weight(i) / most, 1) * 100}%`; cell.append(bar); }
@@ -803,7 +803,7 @@ function row(i) {
   const b = el('button', 'row'), text = el('span'), name = el('div', 'name clip', i.name);
   b.type = 'button'; b.item = i;
   if (i.off) name.append(el('span', 'off', L('꺼짐', 'Off')));
-  // 묶음 제목이 이미 말해 줄 때는 되풀이하지 않는다.
+  // Do not repeat it when the group title already says it.
   if (i.section === 'startup' && i.missing && (tab === 'all' || sort !== 'name')) name.append(el('span', 'off', L('파일 없음', 'File missing')));
   text.append(name);
   if (i.detail) text.append(el('div', 'caption clip', i.detail));
@@ -824,7 +824,7 @@ function show(i) {
   const top = el('div', 'top'), close = el('button', 'icon');
   close.type = 'button'; close.setAttribute('aria-label', L('닫기', 'Close')); close.title = L('닫기 (Esc)', 'Close (Esc)'); close.append(icon('close')); close.onclick = hide;
   top.append(el('span', 'caption', i.label), close);
-  // 플러그인은 안에 든 스킬의 사용 기록을 더한다. 훅과 MCP 서버의 실행은 세지 않는다.
+  // A plugin adds up the use records of the skills inside it. Runs of hooks and MCP servers are not counted.
   const parts = i.section === 'plugins' ? inside(i).map((x) => x.usage).filter(Boolean) : [];
   const used = i.usage ?? (parts.length ? { count: parts.reduce((n, u) => n + u.count, 0), last: Math.max(...parts.map((u) => u.last)) } : null);
   const behind = i.section === 'plugins' && all.find((x) => x.section === 'usage' && x.source === BEHIND && x.name === i.name);
@@ -855,7 +855,7 @@ function show(i) {
   $('detail').scrollTop = 0;
 }
 
-// ---- 정리
+// ---- Cleaning up
 let running = false;
 function ask(i, action) {
   const plugin = i.section === 'plugins', removing = action.label === REMOVE, body = [];
@@ -905,8 +905,8 @@ function confirmBox(heading, body, label, danger, message) {
   if (!$('ask').open) $('ask').showModal();
   cancel.focus();
 }
-// ---- 한꺼번에 정리
-// 앱의 제거 프로그램은 저마다 창을 띄우므로 하나씩만 연다. Rust도 여럿이면 거절한다.
+// ---- Cleaning up several at once
+// Each app uninstaller opens its own window, so open only one at a time. Rust also refuses more than one.
 let bulk = [];
 const bulkAction = (i) => i.section === 'startup' ? i.actions.find((a) => a.label === OFF) : i.actions.find((a) => a.kind !== 'uninstall' && a.label !== ON && a.label !== OFF);
 function askSeveral(items) {
@@ -931,10 +931,10 @@ function askSeveral(items) {
   opening = null; count();
 }
 $('several').firstElementChild.onclick = () => askSeveral(bulk);
-// ---- 정리 기록
+// ---- Cleanup history
 let past = [];
 const DONE = { trash: L('휴지통으로 옮김', 'Moved to the Recycle Bin'), unlink: L('연결 해제', 'Unlinked'), remove: L('제거', 'Removed'), uninstall: L('제거 프로그램을 엶', 'Opened the uninstaller'), uninstalled: L('제거됨', 'Uninstalled'), off: L('끔', 'Turned off'), on: L('켬', 'Turned on') };
-// Rust가 목록을 읽거나 되돌린 뒤에 보낸다.
+// Sent by Rust after it reads the list or restores something.
 function cleaned(list) { past = list; draw(); if ($('ask').open && $('ask').querySelector('.past')) showPast(); }
 function undone(error) { running = false; showPast(error); if (!error) scan(); }
 function showPast(message) {
@@ -943,7 +943,7 @@ function showPast(message) {
   list.append(...past.map((d) => {
     const line = el('div', 'advice'), text = el('span'), name = el('div', 'name clip', d.name), undo = (label, go) => { const b = el('button', 'action', label); b.type = 'button'; b.disabled = running; b.onclick = go; line.append(b); };
     name.title = d.path; text.append(name, el('div', 'caption', [day(d.at), d.restored ? L('되돌림', 'Put back') : DONE[d.what], bytes(d.size)].filter(Boolean).join(', '))); line.append(text);
-    // 껐던 항목은 지금 목록에서 다시 찾아 원래 있는 켜기 단추와 같은 확인을 거친다.
+    // Find an item that was turned off in the current list, and go through its own turn-on button and the same confirmation.
     const item = d.what === 'off' && all.find((i) => i.section === d.section && i.name === d.name && i.path === d.path), on = item && item.actions.find((a) => a.label === ON);
     if (d.restorable) undo(L('되돌리기', 'Put back'), () => { running = true; showPast(); window.ipc.postMessage(`undo:${d.at}`); });
     else if (on) undo(ON, () => ask(item, on));
@@ -962,7 +962,7 @@ function showPast(message) {
   $('ask').scrollTop = scrolled; close.focus({ preventScroll: true });
 }
 $('past').onclick = () => showPast();
-// 제거 프로그램은 Knoll 밖에서 끝나므로, 앱이 목록에서 사라질 때까지 창으로 돌아올 때마다 다시 읽는다.
+// An uninstaller finishes outside Knoll, so reload each time the window gets focus until the app is gone from the list.
 let opening = null, leaving = null;
 function recheck() {
   if (!leaving || running || $('ask').open) return;
@@ -971,22 +971,22 @@ function recheck() {
 }
 addEventListener('focus', recheck);
 $('ask').oncancel = (e) => { if (running) e.preventDefault(); };
-// Rust가 동작을 마치면 호출한다.
+// Called by Rust when an action is done.
 function done(error) {
   running = false;
   if (!error) { leaving = opening; $('ask').close(); return scan(); }
   const [cancel, go] = $('ask').querySelectorAll('.actions button'), box = $('ask').querySelector('.error');
-  // 번호는 한 번만 쓸 수 있으므로 다시 하려면 목록부터 새로 읽는다.
+  // A number works only once, so trying again starts with reading the list again.
   go.hidden = true; cancel.disabled = false; cancel.textContent = L('닫기', 'Close'); cancel.onclick = () => { $('ask').close(); scan(); };
   box.textContent = error; box.hidden = false;
   if (!$('ask').open) $('ask').showModal();
   cancel.focus();
 }
-// ---- 성능
+// ---- Performance
 let perfData = null, perfRange = '', perfError = '';
 const loadPerf = () => window.ipc.postMessage('perf');
 const svg = (tag, attributes) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attributes)) n.setAttribute(k, v); return n; };
-// 날짜 번호는 율리우스일이다. 2440588이 1970년 1월 1일이다.
+// Day numbers are Julian days. 2440588 is January 1, 1970.
 const dayName = (n) => new Date((n - 2440588) * 864e5).toISOString().slice(0, 10).replaceAll('-', L('.', '-'));
 const pointName = (t, hourly) => hourly ? new Date(t * 1000).toLocaleString(LOCALE, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : dayName(t);
 const RANGES = { day: [L('24시간', '24 hours'), 86400], week: [L('7일', '7 days'), 7 * 86400], month: [L('30일', '30 days'), 30], year: [L('1년', '1 year'), 365], all: [L('전체 기간', 'all time')] };
@@ -1007,27 +1007,27 @@ function verdict(m) {
   return m.state === 'bad' ? L(`나빠짐, ${usual}`, `Worse, ${usual}`) : usual;
 }
 const pointsOf = (m) => {
-  // 하루에 한 번만 나오는 값은 24시간과 7일 보기에서도 30일을 보인다.
+  // Values that come once a day show 30 days even in the 24-hour and 7-day views.
   const fine = { day: m.hours, week: m.week }[perfRange], hourly = !!fine?.length, id = fine && !hourly ? 'month' : perfRange;
   const all = hourly ? fine : m.days, end = hourly ? Date.now() / 1000 : perfData.today;
-  // 전체 기간은 항목끼리 견줄 수 있게 가장 오래된 값에 맞춘다.
+  // The full period starts at the oldest value of all, so that metrics can be compared.
   const start = id === 'all' ? Math.min(end, ...perfData.metrics.flatMap((x) => x.days.slice(0, 1).map((p) => p[0]))) - 1 : end - RANGES[id][1];
   return { id, name: RANGES[id][0], hourly, start, end, points: all.filter((p) => p[0] > start) };
 };
-// 선 하나만 그린다. 가리킨 점의 날짜와 값은 say로 알린다.
+// Draws a single line. The date and value of the point under the cursor are reported through say.
 function chart(m, height, say, marks = [], pick, view = pointsOf(m)) {
   const { id, hourly, start, end, points: every } = view, W = 300, box = svg('svg', { class: 'chart', viewBox: `0 0 ${W} ${height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   box.style.height = `${height}px`;
-  // 긴 기간은 날마다의 흔들림에 추이가 가려지므로 7일 이상씩 묶어 평균을 낸다. 횟수는 드문 일이 묻히지 않게 더한다.
+  // Over a long period, daily noise hides the trend, so average in groups of 7 days or more. Counts are summed so that rare events do not disappear.
   const step = !hourly && every.length > 120 ? Math.max(7, Math.ceil((end - start) / 100)) : 1;
   const points = step === 1 ? every : [...Map.groupBy(every, (p) => Math.floor((end - p[0]) / step))].map(([, list]) => [list[0][0], list.reduce((n, p) => n + p[1], 0) / (m.unit === TIMES ? 1 : list.length)]);
   const values = points.map((p) => p[1]), low = Math.min(...values), high = Math.max(...values);
-  // 거의 변하지 않는 값의 작은 흔들림이 크게 보이지 않게 한다.
+  // Keeps small noise in a nearly constant value from looking large.
   const span = Math.max(high - low, Math.abs(high) * .1, .01), floor = m.unit === TIMES ? 0 : Math.max(0, (high + low) / 2 - span / 2);
   const top = m.unit === TIMES ? Math.max(high, 1) : floor + span;
   const x = (t) => 4 + (t - start) / (end - start) * (W - 8), y = (v) => height - 4 - (v - floor) / (top - floor) * (height - 8);
   for (const t of marks) if (t > start) box.append(svg('path', { class: 'mark', d: `M${x(t)} 0V${height}` }));
-  // 꺼져 있던 동안은 잇지 않는다. 홀로 있는 점도 보이도록 길이가 0인 선을 둥글게 그린다.
+  // Do not connect across times when collection was off. A zero-length line with round ends keeps a lone point visible.
   const gap = { moment: 150, day: 1500, week: 5400 }[id] ?? Math.max(3, step * 2);
   box.append(svg('path', { class: `line${m.state === 'bad' ? ' bad' : ''}`, d: points.map((p, n) => n && p[0] - points[n - 1][0] <= gap ? `L${x(p[0])} ${y(p[1])}` : `M${x(p[0])} ${y(p[1])}h0`).join('') }));
   const dot = svg('path', { class: 'dot' }), put = (p) => dot.setAttribute('d', p ? `M${x(p[0])} ${y(p[1])}h0` : '');
@@ -1063,7 +1063,7 @@ const eventLine = (e) => {
   const kind = KINDS[e.kind] ?? e.kind, name = e.name && e.kind !== 'power' ? e.name : kind;
   return line(name, e.kind === 'power' ? '' : e.detail, [name === kind ? '' : kind, e.count > 1 ? L(`${e.count}번`, plural(e.count, 'time')) : ''].filter(Boolean).join(' '), dayName(e.day));
 };
-// 특이점: 몇 분 동안 평소보다 크게 나빴던 순간. 사용자가 직접 남긴 것도 함께 보인다.
+// Moments: a few minutes that were much worse than usual. Ones the user marked are shown too.
 const metricOf = (id) => perfData.metrics.find((m) => m.id === id);
 const momentName = (e) => e.kind === 'mark' ? L('직접 남긴 순간', 'Marked by you') : `${metricOf(e.kind).label} ${amount(metricOf(e.kind), e.value)}`;
 const momentMinutes = (e) => { const n = Math.round((e.until - e.at) / 60) + 1; return e.kind === 'mark' ? '' : L(`${n}분`, `${n} min`); };
@@ -1179,7 +1179,7 @@ function drawPerf() {
   $('list').scrollTop = scrolled;
   if (focused) [...document.querySelectorAll('.tile, #list button.row')].find((t) => t.metric === focused)?.focus({ preventScroll: true });
 }
-// 고른 날의 시간별 값. 새로 읽거나 다른 항목을 열어도 고른 날을 유지한다.
+// Hourly values of the chosen day. The choice is kept after a reload or when another metric is opened.
 let perfDay = null;
 function askHours(day) { perfDay = { day }; window.ipc.postMessage(`perf:hours:${day}`); }
 function perfHours(day, data) {
@@ -1250,7 +1250,7 @@ const PERF = {
   'admin-off': [L('SSD와 부팅 기록 끄기', 'Turn off SSD and boot records'), L('끄기', 'Turn off'), [L('예약 작업과 Program Files\\Knoll 폴더의 파일을 지웁니다. 모아 둔 기록은 남깁니다. Windows 승인 창이 한 번 나옵니다.', 'Deletes the scheduled task and the files in Program Files\\Knoll. The history is kept. Windows asks for approval once.')]],
   clear: [L('성능 기록 지우기', 'Delete performance history'), L('기록 지우기', 'Delete history'), [L('지금까지 모은 성능 기록을 휴지통으로 옮깁니다. 평소 값도 사라지므로 다시 켜면 기준부터 새로 모읍니다.', 'Moves all performance history to the Recycle Bin. The usual values go with it, so collection starts learning again from the beginning.')], '%LOCALAPPDATA%\\Knoll\\perf.db'],
 };
-// 7일이 지난 기록을 남길 간격을 고르는 줄. 고른 값은 stepPicked에 둔다.
+// The row that chooses the interval for records older than 7 days. The choice is kept in stepPicked.
 let stepPicked = 3600;
 function stepChoices() {
   const box = el('div', 'choices'), name = L('오래 남길 기록의 간격', 'Detail to keep long term');
@@ -1262,7 +1262,7 @@ function stepChoices() {
     row.append(input, el('span', '', name), el('span', 'caption', size));
     return row;
   }));
-  // 지울 기록이 있을 때만 알린다.
+  // Warn only when there are records to delete.
   return [el('h3', '', name), box, ...(perfData.metrics ? [el('p', 'caption', L('하루마다로 바꾸면 7일이 지난 시간별 기록을 지우며 되돌릴 수 없습니다.', 'Choosing every day deletes hourly history older than 7 days. This cannot be undone.'))] : [])];
 }
 function askStep() {
@@ -1271,7 +1271,7 @@ function askStep() {
 }
 function askPerf(name) {
   const [title, label, texts, more] = PERF[name];
-  // 배열은 이름과 값의 표로 보인다.
+  // Arrays are shown as a table of names and values.
   const block = (t) => {
     if (!Array.isArray(t)) return el('p', '', t);
     const facts = el('dl');
@@ -1283,10 +1283,10 @@ function askPerf(name) {
   if (name === 'on') body.push(...stepChoices(), el('p', 'caption', L('간격은 켠 뒤에도 바꿀 수 있습니다.', 'You can change this later.')));
   perfError = '';
   confirmBox(title, body, label, name === 'clear', () => name === 'on' ? `perf:on:${stepPicked}` : `perf:${name}`);
-  // 재는 동안 다른 화면을 볼 수 있게 확인 창은 바로 닫는다.
+  // Close the dialog right away, so that other screens can be used during the measurement.
   if (name === 'measure') $('ask').querySelectorAll('.actions button')[1].onclick = () => { $('ask').close(); perfData.measuring = true; draw(); window.ipc.postMessage('perf:measure'); };
 }
-// Rust가 부른다.
+// Called by Rust.
 function perfDone(error) {
   perfError = error ?? '';
   if (running) { running = false; $('ask').close(); }
@@ -1294,13 +1294,13 @@ function perfDone(error) {
 function perf(data) {
   perfData = data;
   const m = selected?.section === 'perf' && data.metrics?.find((x) => x.id === selected.metric);
-  // 날짜를 고르는 동안에는 상세를 새로 그리지 않는다.
+  // Do not redraw the detail while a date is being picked.
   if (tab === 'perf' && m && perfRange && document.activeElement?.type !== 'date') { const top = $('detail').scrollTop; showMetric(m); $('detail').scrollTop = top; }
   draw();
 }
 setInterval(() => { if (tab === 'perf' && !document.hidden && !perfData?.measuring) loadPerf(); }, 60000);
 
-// Rust에서 하던 일이 비정상으로 끝나면 불린다. 다시 할 수 있는 상태로 돌려놓는다.
+// Called when work in Rust ends abnormally. Returns to a state where it can be tried again.
 function crashed() {
   const text = L('처리하는 중에 오류가 났습니다. 다시 읽어 주세요. 자세한 내용은 %LOCALAPPDATA%\\Knoll\\knoll.log에 있습니다.', 'Something went wrong. Please refresh. See %LOCALAPPDATA%\\Knoll\\knoll.log for details.');
   $('refresh').disabled = false; $('when').textContent = L('오류가 났습니다', 'Something went wrong');
@@ -1317,7 +1317,7 @@ function hide() {
   from?.focus();
 }
 
-// 성능 화면에는 찾을 목록이 없어 전체에서 찾는다.
+// The performance screen has no list to search, so search in All.
 $('q').oninput = () => tab === 'perf' ? openTab('all') : draw();
 $('clear').onclick = () => { $('q').value = ''; draw(); $('q').focus(); };
 $('refresh').onclick = scan;
@@ -1325,7 +1325,7 @@ for (const b of $('range').children) b.onclick = () => { perfRange = b.dataset.r
 for (const b of document.querySelectorAll('[data-sort]')) b.onclick = () => { sort = b.dataset.sort; draw(); $('list').scrollTop = 0; };
 addEventListener('keydown', (e) => {
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), reload = k === 'f5' || (ctrl && k === 'r');
-  if (reload) e.preventDefault(); // 화면 자체를 새로 부르면 처리 중인 결과를 잃는다.
+  if (reload) e.preventDefault(); // Reloading the page itself would lose results still in progress.
   if ($('ask').open) return;
   if (reload) scan();
   else if (ctrl && k === 'f') { e.preventDefault(); $('q').select(); }

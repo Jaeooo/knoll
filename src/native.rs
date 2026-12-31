@@ -1,4 +1,4 @@
-//! 설치된 앱, 자동 실행, 포트, 환경변수를 Windows API로 읽는다. 해석은 collect와 system이 한다.
+//! Reads installed apps, startup entries, ports and environment variables through the Windows API. collect and system interpret them.
 use crate::lang::{tr, trf};
 use crate::parse::without_version;
 use crate::perf::sample::each_process;
@@ -34,12 +34,12 @@ const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Star
 const UNINSTALL: &str = r"Microsoft\Windows\CurrentVersion\Uninstall";
 const STORE_TASKS: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData";
 
-/// COM을 켠 동안만 살아 있다.
+/// COM stays on only while this is alive.
 struct Com(bool);
 
 impl Com {
     fn new() -> Self {
-        // SAFETY: 성공했을 때만 같은 스레드의 Drop에서 짝을 맞춰 끈다.
+        // SAFETY: turned off in Drop on the same thread, and only if this succeeded.
         Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
     }
 }
@@ -47,7 +47,7 @@ impl Com {
 impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: new에서 켠 것과 짝을 이룬다.
+            // SAFETY: pairs with the one turned on in new.
             unsafe { CoUninitialize() };
         }
     }
@@ -116,7 +116,7 @@ pub fn system() -> Value {
     })
 }
 
-/// 자동 실행으로 등록된 프로그램
+/// Programs registered to start automatically
 pub fn startup() -> Vec<Value> {
     let entry = |name: &str, exe: String, mine: bool, list: &str| {
         let root = if mine { CURRENT_USER } else { LOCAL_MACHINE };
@@ -145,7 +145,7 @@ pub fn startup() -> Vec<Value> {
     found
 }
 
-/// Store 앱의 시작 작업. State는 2와 4가 켜짐이다.
+/// Startup tasks of Store apps. State 2 and 4 mean on.
 fn store_startup() -> Vec<Value> {
     let (packages, titles) = (packages().unwrap_or_default(), store_titles(&start_menu()));
     let mut found = vec![];
@@ -163,7 +163,7 @@ fn store_startup() -> Vec<Value> {
 fn tasks() -> Result<Vec<Value>> {
     let me = myself();
     let mut found = vec![];
-    // SAFETY: COM이 켜져 있고, 얻은 개체는 windows 크레이트가 해제한다.
+    // SAFETY: COM is on, and the windows crate releases the objects we get.
     unsafe {
         let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
         let none = VARIANT::default();
@@ -179,16 +179,16 @@ fn tasks() -> Result<Vec<Value>> {
                 }
             }
             let Ok(list) = folder.GetTasks(TASK_ENUM_HIDDEN.0) else { continue };
-            // 읽을 권한이 없는 작업 하나 때문에 나머지를 잃지 않는다.
+            // Do not lose the rest because of one task we may not read.
             found.extend((1..=list.Count()?).filter_map(|i| task(&list.get_Item(&VARIANT::from(i)).ok()?, &me).ok()));
         }
     }
     Ok(found)
 }
 
-/// SAFETY: COM이 켜진 스레드에서 부른다.
+/// SAFETY: call this on a thread where COM is on.
 unsafe fn task(task: &IRegisteredTask, me: &[String]) -> Result<Value> {
-    // SAFETY: 나가는 포인터는 모두 살아 있는 변수이다.
+    // SAFETY: every out pointer is a live variable.
     unsafe {
         let definition = task.Definition()?;
         let (actions, triggers, principal) = (definition.Actions()?, definition.Triggers()?, definition.Principal()?);
@@ -226,10 +226,10 @@ unsafe fn task(task: &IRegisteredTask, me: &[String]) -> Result<Value> {
     }
 }
 
-/// 예약 작업의 주인을 적는 세 가지 방식: PC\이름, 이름, SID
+/// The three ways a scheduled task names its owner: PC\name, name, SID
 fn myself() -> Vec<String> {
     let mut found = vec![];
-    // SAFETY: 버퍼의 크기를 함께 넘기고, 연 토큰과 받은 글은 한 번씩 해제한다.
+    // SAFETY: buffer sizes are passed along, and the opened token and returned text are each released once.
     unsafe {
         let (mut name, mut length) = ([0u16; 512], 512);
         if GetUserNameExW(NameSamCompatible, Some(PWSTR(name.as_mut_ptr())), &mut length) {
@@ -251,11 +251,11 @@ fn myself() -> Vec<String> {
     found
 }
 
-/// Windows에 들어 있지 않으면서 저절로 시작하는 서비스
+/// Services that start by themselves and do not ship with Windows
 fn services() -> Result<Vec<Value>> {
     let windows = windows_folder();
     let mut found = vec![];
-    // SAFETY: 첫 호출이 알려 준 크기만큼 8바이트로 정렬된 버퍼를 잡고, 개수는 Windows가 채운 만큼만 읽는다.
+    // SAFETY: allocates an 8-byte aligned buffer of the size the first call reported, and reads only as many entries as Windows filled in.
     unsafe {
         let manager = OpenSCManagerW(None, None, SC_MANAGER_ENUMERATE_SERVICE)?;
         let (mut size, mut count) = (0, 0);
@@ -266,7 +266,7 @@ fn services() -> Result<Vec<Value>> {
                 .map_err(|_| size)
         };
         let mut complete = false;
-        // 그사이 서비스가 늘 수 있어 여유를 두고 몇 번만 다시 읽는다.
+        // Services may be added in the meantime, so leave some room and retry only a few times.
         for _ in 0..4 {
             match read(&mut buffer) {
                 Ok(()) => {
@@ -291,12 +291,12 @@ fn services() -> Result<Vec<Value>> {
     Ok(found)
 }
 
-/// 1601년부터의 100ns를 1970년부터의 ms로 바꾼다. 비어 있으면 0이다.
+/// Converts 100ns units since 1601 to ms since 1970. 0 if empty.
 pub fn filetime(value: u64) -> u64 {
     (value / 10_000).saturating_sub(11_644_473_600_000)
 }
 
-/// 지금 실행 중인 프로그램의 경로(소문자)
+/// Paths of the programs running now (lowercase)
 pub fn running_programs() -> Vec<String> {
     let mut found = BTreeSet::new();
     each_process(|id, _, _| {
@@ -306,14 +306,14 @@ pub fn running_programs() -> Vec<String> {
 }
 
 fn ports() -> Vec<Value> {
-    // 프로세스 번호마다 포트와 외부 공개 여부
+    // For each process ID, its ports and whether they are open to the outside
     let mut owners: HashMap<u32, (BTreeSet<u16>, bool)> = HashMap::new();
     let mut add = |pid: u32, port: u32, open: bool| {
         let owner = owners.entry(pid).or_default();
         owner.0.insert(u16::from_be(port as u16));
         owner.1 |= open;
     };
-    // SAFETY: 표의 앞에 개수가 있고 그만큼의 줄이 이어진다. 버퍼는 Windows가 말한 크기로 잡는다.
+    // SAFETY: the table starts with a count, followed by that many rows. The buffer has the size Windows asked for.
     unsafe {
         let table = listeners(AF_INET.0 as u32);
         if let Some(table) = table.as_ptr().cast::<MIB_TCPTABLE_OWNER_PID>().as_ref().filter(|_| !table.is_empty()) {
@@ -333,14 +333,14 @@ fn ports() -> Vec<Value> {
     each_process(|id, name, created| {
         let Some((ports, open)) = owners.get(&(id as u32)) else { return };
         let (path, command) = process(id as u32);
-        // Windows 자체가 여는 포트는 뺀다. 경로를 읽을 수 없는 시스템 프로세스는 이름으로 가린다.
+        // Leave out ports opened by Windows itself. System processes whose path cannot be read are filtered by name.
         let own = ["System", "svchost.exe", "lsass.exe", "wininit.exe", "services.exe", "spoolsv.exe"];
         if path.to_lowercase().starts_with(&windows) || own.contains(&name) {
             return;
         }
         found.push(json!({
             "name": name.strip_suffix(".exe").unwrap_or(name), "detail": label(&path), "path": path, "script": script_in(&command),
-            // 1601년부터의 100ns를 1970년부터의 ms로 바꾼다.
+            // Converts 100ns units since 1601 to ms since 1970.
             "started": (created > 0).then(|| created / 10_000 - 11_644_473_600_000), "ports": ports, "open": open,
         }));
     });
@@ -350,7 +350,7 @@ fn ports() -> Vec<Value> {
 fn listeners(family: u32) -> Vec<u32> {
     let (mut size, mut buffer) = (0, vec![]);
     for _ in 0..4 {
-        // SAFETY: 버퍼의 크기를 함께 넘긴다. 모자라면 필요한 크기를 돌려받는다.
+        // SAFETY: the buffer size is passed along. If it is too small, the needed size is returned.
         let status = unsafe {
             GetExtendedTcpTable(Some(buffer.as_mut_ptr() as *mut c_void), &mut size, false, family, TCP_TABLE_OWNER_PID_LISTENER, 0)
         };
@@ -363,9 +363,9 @@ fn listeners(family: u32) -> Vec<u32> {
     vec![]
 }
 
-/// 실행 파일의 경로와 명령. 다른 사용자의 프로세스는 읽지 못해 비어 있다.
+/// The path and command line of an executable. Empty for other users' processes, which we may not read.
 fn process(id: u32) -> (String, String) {
-    // SAFETY: 버퍼의 크기를 함께 넘기고, 연 핸들은 한 번 닫는다. 명령의 글은 같은 버퍼 안을 가리킨다.
+    // SAFETY: buffer sizes are passed along, and the opened handle is closed once. The command text points into the same buffer.
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id) else { return Default::default() };
         let (mut path, mut length) = ([0u16; 1024], 1024);
@@ -384,7 +384,7 @@ fn process(id: u32) -> (String, String) {
     }
 }
 
-/// 변수의 값에는 API 키가 들어 있을 수 있으므로 PATH 말고는 이름만 읽는다.
+/// Variable values may hold API keys, so only names are read, except for PATH.
 fn environment() -> (Vec<Value>, Vec<Value>) {
     let (mut variables, mut folders) = (vec![], vec![]);
     for (scope, root, path) in
@@ -399,10 +399,10 @@ fn environment() -> (Vec<Value>, Vec<Value>) {
     (variables, folders)
 }
 
-/// 시작 메뉴에 있는 앱의 (이름, AppID)
+/// (name, AppID) of the apps in the Start menu
 fn start_menu() -> Vec<(String, String)> {
     let mut found = vec![];
-    // SAFETY: COM이 켜져 있고, 받은 글은 한 번씩 해제한다.
+    // SAFETY: COM is on, and each returned text is released once.
     unsafe {
         let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return found };
         let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return found };
@@ -424,10 +424,10 @@ fn start_menu() -> Vec<(String, String)> {
     found
 }
 
-/// Store 앱은 AppID가 "패키지!앱"이다. 패키지마다 화면에 보이는 이름과 AppID
+/// The AppID of a Store app is "package!app". For each package, the name shown on screen and the AppID
 fn store_titles(starts: &[(String, String)]) -> HashMap<String, (String, String)> {
     let mut starts: Vec<_> = starts.iter().collect();
-    // 앱이 여럿인 패키지에서 고르는 이름이 읽을 때마다 바뀌지 않게 한다.
+    // In a package with several apps, keep the chosen name from changing on every read.
     starts.sort();
     starts.into_iter().filter_map(|(name, id)| Some((id.split_once('!')?.0.to_string(), (name.clone(), id.clone())))).collect()
 }
@@ -443,7 +443,7 @@ fn packages() -> Result<Vec<StoreApp>> {
     let read = |package: Package| -> Result<StoreApp> {
         let id = package.Id()?;
         let v = id.Version()?;
-        // InstalledPath가 없는 이전 Windows 10에서는 폴더를 거쳐 읽는다.
+        // Older Windows 10 has no InstalledPath, so go through the folder.
         let path = package.InstalledPath().or_else(|_| package.InstalledLocation()?.Path());
         Ok(StoreApp {
             name: id.Name()?.to_string(),
@@ -452,7 +452,7 @@ fn packages() -> Result<Vec<StoreApp>> {
             path: path.unwrap_or_default().to_string(),
         })
     };
-    // 빈 SID는 지금 사용자를 뜻하며 관리자 권한이 필요 없다.
+    // An empty SID means the current user and needs no administrator rights.
     Ok(PackageManager::new()?.FindPackagesByUserSecurityId(&HSTRING::new())?.into_iter().filter_map(|p| read(p).ok()).collect())
 }
 
@@ -462,7 +462,7 @@ fn children(root: &'static Key, path: &str) -> impl Iterator<Item = Key> {
     names.into_iter().filter_map(move |name| key.as_ref()?.open(name).ok())
 }
 
-/// 글로 된 값. %SystemRoot% 같은 변수는 풀고, 없으면 빈 글이다.
+/// A text value. Expands variables such as %SystemRoot%. Empty if missing.
 fn text(key: &Key, name: &str) -> String {
     match key.get_type(name) {
         Ok(Type::ExpandString) => expand(&key.get_string(name).unwrap_or_default()),
@@ -488,7 +488,7 @@ fn expand(value: &str) -> String {
     found
 }
 
-/// 명령에는 토큰 같은 인수가 붙을 수 있으므로 실행 파일 경로만 남긴다.
+/// Commands may carry arguments such as tokens, so keep only the executable path.
 fn exe_in(command: &str) -> String {
     let command = expand(command);
     let command = command.trim();
@@ -500,12 +500,12 @@ fn exe_in(command: &str) -> String {
     end.map_or(String::new(), |end| command[..end].into())
 }
 
-/// 앱이 등록한 제거 명령을 (프로그램, 인수)로 나눈다. 프로그램이 이 PC의 드라이브에 없으면 None이다.
+/// Splits the uninstall command an app registered into (program, arguments). None if the program is not on a drive of this PC.
 fn uninstaller(command: &str) -> Option<(String, String)> {
     let command = expand(command);
     let command = command.trim();
     let program = exe_in(command);
-    // 이름만 적힌 msiexec은 System32의 것으로 정하고, 고치기(/I)로 등록된 것도 제거로 연다.
+    // A bare msiexec means the one in System32, and an entry registered as repair (/I) is opened as uninstall too.
     if Path::new(&program).file_name().is_some_and(|n| n.eq_ignore_ascii_case("msiexec.exe")) {
         let id = command.get(command.find('{')?..)?.get(..38)?;
         let valid = id.ends_with('}') && id[1..37].chars().all(|c| c.is_ascii_hexdigit() || c == '-');
@@ -515,7 +515,7 @@ fn uninstaller(command: &str) -> Option<(String, String)> {
     (program.get(1..3) == Some(r":\") && Path::new(&program).is_file()).then(|| (program.clone(), args.into()))
 }
 
-/// 탐색기에서 두 번 누른 것처럼 연다. 관리자 권한이 필요한 프로그램이면 Windows가 승인 창을 띄운다.
+/// Opens it like a double-click in Explorer. If the program needs administrator rights, Windows shows its approval window.
 pub fn open(path: &str, args: &str) -> std::result::Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let _com = Com::new();
@@ -529,7 +529,7 @@ pub fn open(path: &str, args: &str) -> std::result::Result<(), String> {
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    // SAFETY: 구조체와 세 문자열은 호출이 끝날 때까지 살아 있다.
+    // SAFETY: the struct and the three strings live until the call ends.
     unsafe { ShellExecuteExW(&mut info) }.map_err(|e| {
         if e.code() == windows::Win32::Foundation::ERROR_CANCELLED.to_hresult() {
             tr("승인하지 않아 열지 않았습니다.", "It was not opened because you did not approve it.").into()
@@ -539,7 +539,7 @@ pub fn open(path: &str, args: &str) -> std::result::Result<(), String> {
     })
 }
 
-/// 개발 서버를 알아보게 스크립트 경로만 남긴다. 다른 인수에는 비밀이 있을 수 있다.
+/// Keeps only the script path, so that a development server can be recognized. Other arguments may hold secrets.
 fn script_in(command: &str) -> String {
     let (mut quoted, mut words, mut word) = (false, vec![], String::new());
     for c in command.chars() {
@@ -559,7 +559,7 @@ fn script_in(command: &str) -> String {
     words.into_iter().find(script).unwrap_or_default()
 }
 
-/// 설치 위치를 적지 않은 앱은 제거 프로그램이 있는 폴더로 본다. 아이콘도 그 안에 있을 때만 믿는다.
+/// For an app that does not give its install location, use the folder of its uninstaller. The icon is trusted only if it is inside that folder too.
 fn app_folder(location: &str, uninstall: &str, icon: &str) -> String {
     if !location.trim_matches(['"', ' ']).is_empty() {
         return location.into();
@@ -572,14 +572,14 @@ fn app_folder(location: &str, uninstall: &str, icon: &str) -> String {
     if full && !lower.starts_with(&windows_folder()) && icon.starts_with(&format!(r"{lower}\")) { folder.into() } else { String::new() }
 }
 
-/// 프로그램이 스스로 밝힌 이름
+/// The name a program gives itself
 fn label(exe: &str) -> String {
-    // 네트워크 경로를 열면 다른 컴퓨터에 접속하게 되므로 건너뛴다.
+    // Opening a network path would connect to another computer, so skip it.
     if !Path::new(exe).is_absolute() || exe.starts_with(r"\\") {
         return String::new();
     }
     let file = HSTRING::from(exe);
-    // SAFETY: 버퍼는 Windows가 말한 크기이고, 돌려받은 포인터는 그 버퍼 안을 가리킨다.
+    // SAFETY: the buffer has the size Windows reported, and the returned pointer points into that buffer.
     unsafe {
         let size = GetFileVersionInfoSizeW(&file, None);
         let mut data = vec![0u8; size as usize];
@@ -605,7 +605,7 @@ fn label(exe: &str) -> String {
 
 fn shortcut_target(file: &Path) -> Result<String> {
     let mut path = [0u16; MAX_PATH as usize];
-    // SAFETY: COM이 켜져 있고 버퍼의 크기는 슬라이스가 함께 넘긴다.
+    // SAFETY: COM is on, and the slice carries the buffer size.
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.cast::<IPersistFile>()?.Load(&HSTRING::from(file), STGM_READ)?;
@@ -615,7 +615,7 @@ fn shortcut_target(file: &Path) -> Result<String> {
 }
 
 pub fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
-    // SAFETY: 받은 글은 한 번 해제한다.
+    // SAFETY: the returned text is released once.
     unsafe {
         let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let copy = path.to_string().ok();
@@ -624,7 +624,7 @@ pub fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     }
 }
 
-/// 소문자로 적은 "c:\windows\"
+/// "c:\windows\" in lowercase
 fn windows_folder() -> String {
     crate::collect::system32("").parent().map_or(r"c:\windows\".into(), |p| format!(r"{}\", p.display().to_string().trim_end_matches('\\').to_lowercase()))
 }
