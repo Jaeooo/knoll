@@ -1,53 +1,53 @@
-# 앞으로 할 일
+# Roadmap
 
-2026-12-30에 정했다. 시장 조사가 아니라 Knoll을 만들며 든 판단이며, 사용자 시험이 끝나면 고친다.
+Written on 2026-12-30 and last updated on 2026-12-31. It reflects judgment formed while building Knoll, not market research, and will change after user testing.
 
-## 목표
+## Goal
 
-"이거 지워도 되나?"에 믿을 만한 답을 준다. 설치된 앱을 보여 주는 앱과 용량을 비우는 앱은 이미 많다. Knoll은 앱, 개발 폴더, AI 도구를 한곳에서 보고 근거를 확인한 뒤 치우게 한다.
+Give a trustworthy answer to "Can I delete this?" Many apps already list installed programs or free up space. Knoll shows apps, dev folders and AI tools in one place and lets you check the evidence before cleaning up.
 
-## 만든 것
+## Done
 
-2026-12-30에 다음 여섯 가지를 넣었다.
+These six were added on 2026-12-30.
 
-- 앱을 마지막으로 연 날과 `오래 안 연 순` 정렬
-- 정리 기록과 되돌리기
-- 7일 전과 견주어 바뀐 것
-- 여러 항목을 골라 한 번에 정리하기
-- 지운 앱의 남은 폴더 보여 주기
-- 느려진 까닭을 AI에게 묻기
+- When each app was last opened, and sorting by `Least used`
+- Cleanup history and undo
+- What changed compared with 7 days ago
+- Cleaning up several items at once
+- Showing folders left by removed apps
+- Asking AI why the PC got slower
 
-## 순서
+## Order
 
-### 1. 사용자 3~5명의 시험
+### 1. Testing with 3 to 5 people
 
-사용자가 직접 진행한다. 설명 없이 쓰게 하고 다음을 묻는다.
+The maintainer runs these tests in person. Let people use Knoll without an explanation, then ask:
 
-- 처음에 무엇을 눌렀나?
-- 무엇을 지웠고, 지우기 전에 무엇을 확인했나?
-- 지우려다 그만둔 것은 무엇이고 왜 그만두었나?
-- 다시 열 것 같은가? 그렇다면 언제 열 것 같은가?
+- What did you press first?
+- What did you remove, and what did you check before removing it?
+- What did you decide not to remove, and why?
+- Would you open it again? If so, when?
 
-다른 PC에서 처음 실행하는 시험도 겸한다. 화면이 열리지 않거나 목록이 비면 `%LOCALAPPDATA%\Knoll\knoll.log`를 받는다.
+This is also the first run on other PCs. If the window does not open or the list is empty, collect `%LOCALAPPDATA%\Knoll\knoll.log`.
 
-### 2. 들은 답에 맞춰 고치기
+### 2. Changes based on the answers
 
-쓰이지 않는 화면은 줄이고, 망설인 자리에는 판단할 근거를 더한다.
+Cut back screens nobody uses, and add evidence where people hesitated.
 
-### 3. 공개
+### 3. Release
 
-- 2026-12-31에 GitHub에 공개하고 서명 없이 0.2.0을 배포했다.
-- 쓰는 사람이 생기면 실행 파일에 서명한다. 오픈소스에 무료로 서명해 주는 SignPath Foundation에 먼저 신청한다.
-- winget에 등록하고 새 버전을 알리는 방법을 정한다.
+- Knoll was made public on GitHub on 2026-12-31, and 0.2.0 was released without a signature.
+- Sign the executable once people use it. Apply first to SignPath Foundation, which signs open source projects for free.
+- Register with winget and decide how to announce new versions.
 
-## 나중에 볼 것
+## Later
 
-- 맥에서 실행해 보고 고치기. 코드는 있지만 맥에서 돌려 본 적이 없다. 연 날, 되돌리기, 남은 폴더는 Windows에서만 된다.
-- 특이점의 최소선 다듬기. 성능 기록이 2주쯤 쌓인 뒤에 한다.
-- `trash` 라이브러리 바꾸기. 만든 사람이 더는 보안 수정을 하지 않는다고 밝혔다.
+- Test more on macOS. It has been built and opened on one Mac, but removing items has not been tried. Last opened dates, undo and leftover folders work only on Windows.
+- Tune the floors for unusual moments after about two weeks of performance history.
+- Replace the `trash` library. Its author has said there will be no more security fixes.
 
-## 만들지 않는 것
+## Not planned
 
-- 레지스트리 청소와 메모리 최적화: 효과는 불확실하고 PC를 망가뜨릴 수 있다.
-- 실시간 작업 관리자: 이미 좋은 프로그램이 있다.
-- AI가 스스로 지우는 기능: 한 번만 잘못 지워도 믿고 쓸 수 없다.
+- Registry cleaning and memory optimization: the benefit is uncertain and they can break a PC.
+- A live task manager: good ones already exist.
+- AI that deletes on its own: one wrong deletion is enough to lose trust.

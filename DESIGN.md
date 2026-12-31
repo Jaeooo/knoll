@@ -1,120 +1,121 @@
-# Knoll 디자인 가이드
+# Knoll design guide
 
-Knoll은 많은 항목을 훑고 하나를 골라 자세히 보는 앱이다. 화면은 내용이 먼저 보이도록 무채색으로 두고, 크기와 굵기와 여백으로 중요도를 나눈다.
+Knoll is an app for scanning many items and looking closely at one. The interface has no color of its own so that the content comes first. Size, weight and spacing show what matters more.
 
-토큰의 실제 값은 `src/page.html`의 `:root`에 있다. 값을 바꿀 때는 그곳을 먼저 고치고 이 문서의 쓰임이 여전히 맞는지 확인한다.
+The actual token values are in `:root` in `src/page.html`. When you change a value, change it there first, then check that its use described here still holds.
 
-## 참고한 디자인
+## References
 
-| 출처 | 가져온 것 |
+| Source | What Knoll takes from it |
 | --- | --- |
-| Muni | 색, 글자 크기, 간격, 모서리 값. 왼쪽 분류 막대와 상자 없는 검색 줄(위치는 본문 오른쪽 위) |
-| Astryx (neutral 테마) | 옅은 회색 배경으로 선택을 나타내는 방식. 얇은 선으로 나눈 정보 표 |
+| Muni | Colors, font sizes, spacing and corner radii. The category bar on the left and the search field without a box (Knoll puts it at the top right of the main area) |
+| Astryx (neutral theme) | Showing the selection with a light gray background. Fact tables divided by thin lines |
 
-값이 서로 다르면 Muni를 따른다. 같은 Windows 데스크톱 앱이라 창 크기와 보는 거리가 비슷하기 때문이다.
+Where the two disagree, follow Muni. It is also a Windows desktop app, so its window size and viewing distance are similar.
 
-## 색
+## Color
 
-색은 역할로 고른다. 라이트와 다크는 Windows 설정을 따른다.
+Choose colors by role. Light and dark follow the Windows setting.
 
-| 토큰 | 쓰는 곳 |
+| Token | Used for |
 | --- | --- |
-| `--canvas` | 목록과 상세의 바탕 |
-| `--chrome` | 왼쪽 분류 막대, 창 제목 줄 |
-| `--row-hover` | 마우스를 올린 목록 행 |
-| `--hover` | 선택한 행과 분류, 마우스를 올린 버튼 |
-| `--ink` | 이름과 제목 |
-| `--muted` | 설명, 날짜, 개수, 아이콘 |
-| `--line` | 영역과 정보 표를 나누는 선 |
-| `--control-line` | 창 테두리, 검색 줄, 버튼, 상태 표시의 테두리 |
-| `--danger` | 제거와 연결 해제 버튼, 오류 문구 |
+| `--canvas` | Background of the list and the details |
+| `--chrome` | Category bar on the left, window title bar |
+| `--row-hover` | List row under the pointer |
+| `--hover` | Selected row and category, button under the pointer |
+| `--ink` | Names and titles |
+| `--muted` | Descriptions, dates, counts, icons |
+| `--line` | Lines between areas and in fact tables |
+| `--control-line` | Borders of the window, search field, buttons and status labels |
+| `--danger` | Remove and unlink buttons, error text |
 
-강조색은 두지 않는다. 창 제목 줄과 테두리에도 Windows 강조색을 쓰지 않는다. 분류마다 다른 색을 붙이지 않고 아이콘과 이름으로 구분한다. 색이 있는 것은 앱의 실제 아이콘과 `--danger`뿐이다. `--danger`는 되돌리기 어려운 버튼, 오류, 나빠진 성능에만 쓴다.
+There is no accent color. The window title bar and border do not use the Windows accent color either. Categories are told apart by icon and name, not by color. Only the real icons of apps and `--danger` have color. Use `--danger` only for buttons that are hard to undo, errors, and performance that got worse.
 
-## 글자
+## Type
 
-글꼴은 Pretendard 하나이며 실행 파일에 담는다. 경로에만 Consolas를 쓴다.
+Pretendard is the only typeface and is built into the executable. Consolas is used only for paths.
 
-| 크기 | 쓰는 곳 |
+| Size | Used for |
 | --- | --- |
-| 20px, 600 | 화면 제목 |
-| 16px, 600 | 상세의 항목 이름 |
-| 13px | 구역 제목(600), 목록의 이름(500), 분류, 버튼, 상세 설명 |
-| 12px | 설명 한 줄, 버전, 날짜, 개수, 묶음 제목 |
+| 20px, 600 | Screen title |
+| 16px, 600 | Item name in the details |
+| 13px | Section titles (600), names in the list (500), categories, buttons, descriptions in the details |
+| 12px | One-line descriptions, versions, dates, counts, group headings |
 
-줄이 바뀌는 설명은 줄 높이를 1.5배로 한다. 날짜와 개수는 숫자 폭을 고정해 세로로 맞춘다.
+Descriptions that wrap use a line height of 1.5. Dates and counts use fixed-width digits so that they line up vertically.
 
-## 간격과 모서리
+## Spacing and corners
 
-간격은 4, 8, 12, 16, 24, 32px에서 고른다. 요소 안쪽은 4~12px, 영역 사이는 16px 이상으로 한다. 두 줄짜리 행은 높이를 48px로 맞추려고 위아래 6px을 쓴다.
+Choose spacing from 4, 8, 12, 16, 24 and 32px. Use 4 to 12px inside an element and at least 16px between areas. Two-line rows use 6px above and below to reach a height of 48px.
 
-본문의 글자, 칸, 막대는 왼쪽과 오른쪽 모두 24px 선에 맞춘다. 누르는 영역의 안쪽 여백은 이 선 밖으로 낸다. 스크롤 막대의 자리는 늘 비워 두어 목록 길이에 따라 오른쪽 끝이 움직이지 않게 한다.
+Text, tiles and bars in the main area line up 24px from its left and right edges. The inner padding of clickable areas extends outside that line. Space for the scroll bar is always reserved, so the right edge does not move with the length of the list.
 
-구역(그림, 확인할 것, 바뀐 것) 사이는 24px을 띄운다. 구역 제목은 `--ink`로, 그림 안의 분류 이름과 목록 안의 묶음 제목은 `--muted`로 적어 어느 쪽이 위인지 구분한다.
+Leave 24px between sections (the chart, Worth a look, what changed). Section titles use `--ink`. Category names inside the chart and group headings inside a list use `--muted`, so it is clear which one is above the other.
 
-버튼과 행의 모서리는 6px이다. 아이콘은 16px 격자에 1.4px 선으로 그리고 누르는 영역은 28px로 한다.
+Buttons and rows have 6px corners. Icons are drawn with 1.4px lines on a 16px grid, and their clickable area is 28px.
 
-## 배치
+## Layout
 
-- **왼쪽 막대(208px):** PC 이름, 분류 묶음, 읽은 시각과 다시 읽기 버튼을 둔다. 묶음은 전체, 앱, 개발, AI, 시스템, 성능 여섯 개로 유지한다. 분류를 새로 만들면 막대에 늘리지 않고 알맞은 묶음에 넣는다.
-- **가운데 목록:** 제목과 정렬, 묶음 안의 분류를 고르는 작은 탭, 목록을 차례로 둔다. 목록만 스크롤한다.
-- **오른쪽 상세(328px):** 항목을 골랐을 때만 나온다. 자르지 않은 설명과 출처, 버전, 용량, 사용 기록, 날짜, 위치를 보이고 맨 아래에 끄기와 제거 버튼을 둔다.
+- **Left bar (208px):** the PC name, the category groups, the time of the last read and the refresh button. Keep six groups: All, Apps, Dev, AI, System and Performance. Put a new category in the group it fits instead of adding to the bar.
+- **List in the middle:** the title and sorting, small tabs for the categories in the group, then the list. Only the list scrolls.
+- **Details on the right (328px):** shown only when an item is selected. They show the full description, source, version, size, use, date and location, with the turn off and remove buttons at the bottom.
 
-창이 960px 이하이면 상세가 목록 위에 겹친다. 680px 이하이면 왼쪽 막대가 아이콘만 남고 목록의 버전 칸을 숨긴다. 검색 줄은 모든 화면에서 본문 오른쪽 위 끝에 두고, 본문이 760px 이하이면 돋보기만 남겼다가 누르면 정렬 버튼을 가리고 왼쪽으로 펼친다. 검색어가 남아 있으면 돋보기에 밑줄을 둔다.
+At a window width of 960px or less, the details cover the list. At 680px or less, the left bar shows only icons and the version column of the list is hidden. The search field is at the top right of the main area on every screen. When the main area is 760px wide or less, only the magnifier remains; pressing it hides the sort buttons and opens the field to the left. If there is still search text, the magnifier is underlined.
 
-## 목록
+## List
 
-- 전체 화면은 목록 대신 요약을 보인다. 용량 그림 아래에 지난 7일 동안 바뀐 것과 다시 만들 수 있는 폴더를 다섯 개씩 둔다. 견줄 지난 목록이 없거나 바뀐 것이 없으면 최근 바뀐 항목을 대신 보인다. 모든 항목은 각 분류에서 보고, 검색하면 전체에서 찾은 결과를 목록으로 보인다.
-- 한 행에는 이름과 설명 한 줄, 버전 또는 출처, 날짜만 둔다. 긴 설명과 경로는 상세에서 보인다.
-- 행 사이에 선을 긋지 않는다. 여백으로 나누고 선택한 행만 배경을 칠한다.
-- 이름순에서는 항목을 묶는다. 전체의 검색 결과는 분류별로, 프로젝트와 플러그인을 뺀 나머지는 출처별로 묶는다. 프로젝트는 원격 주소가 저마다 달라 묶지 않는다.
-- 최근순과 용량순에서는 묶지 않는다. 날짜나 용량이 없는 항목은 맨 뒤에 둔다.
-- 스킬 화면에서는 버전 자리에 사용 횟수를, 개발 환경 화면에서는 날짜 자리에 용량을, 앱 화면에서는 `3일 전`처럼 마지막으로 연 때를 보인다. 무엇을 버릴지 정할 때 먼저 보는 값이기 때문이다.
-- 사용량 화면은 언제나 비용이 큰 순서로 보이므로 정렬 버튼을 숨긴다. 모델마다 토큰의 가격이 달라 행의 값과 막대는 비용으로 보이고 비용은 날짜 자리에 둔다. 마지막으로 쓴 날은 상세에서 보인다. 탭에는 줄의 수 대신 7일 비용을 적는다. 토큰은 억과 만 단위로 줄여 이름 아래에, 종류별 토큰은 상세에 보인다. 추정치에는 `추정`을 붙여 실제값과 구분한다.
-- 견줄 숫자가 있는 분류는 목록 위에 그래프를 하나 둔다. 전체, 앱, CLI 패키지, 개발 환경, 플러그인, 프로젝트는 용량, 스킬은 사용 횟수, 자동 실행은 켜진 수, 사용량은 날짜별 비용이다. 견줄 것이 둘보다 적거나 검색하는 동안에는 그리지 않는다. MCP 서버, 포트, 환경변수에는 견줄 숫자가 없어 두지 않는다.
-- 용량은 막대 대신 넓이가 용량에 비례하는 칸으로 보인다. 선이 어긋나 보이지 않게 세로 기둥으로만 나누고 기둥 안에서 쌓는다. 큰 항목 몇 개가 대부분을 차지해 막대로는 나머지가 보이지 않기 때문이다. 칸은 `--hover` 한 색으로 채우고 이름과 용량만 적는다. 크기를 견주는 그림에서 아이콘의 색이 먼저 보이지 않도록 아이콘은 넣지 않는다. 이름이 들어가지 않을 만큼 작은 항목은 `그 외` 한 칸으로 합쳐 언제나 오른쪽 아래 끝에 둔다. 이 칸도 실제로 자리를 차지하므로 같은 색으로 채우고 이름만 `--muted`로 적는다. 3%보다 작은 묶음은 그림 아래에 이름과 용량만 적는다. 칸을 누르면 상세가 열린다.
-- 전체에서 차지하는 크기는 칸, 순위와 횟수는 막대, 시간에 따른 변화는 선으로 보인다. 스킬 사용 횟수와 자동 실행의 막대는 칸과 같은 `--hover`로 32px 높이로 깔고 이름을 그 위에 얹으며 값은 오른쪽 끝에 맞춘다. 용량이나 비용을 보이는 행에는 숫자 바로 왼쪽에 4px 높이의 짧은 막대를 넣어 크기를 견준다. 이름 아래에 길게 깔면 밑줄이나 구분선으로 보인다. 견줄 항목이 하나뿐이면 막대를 그리지 않는다.
-- 성능 화면은 목록 대신 칸으로 보인다. 나빠진 항목을 맨 앞에 두고 칸마다 값, 선 하나, 평소 값을 넣는다. 항목마다 단위가 달라 한 그래프에 겹치지 않는다. 선은 `--muted`로 그리고 나빠진 항목만 `--danger`로 그리되 `나빠짐`이라고 함께 적는다.
-- 성능 그래프는 24시간은 10분, 7일은 1시간, 30일부터는 하루 단위로 그린다. 1년과 전체 기간은 추이가 보이도록 7일 이상씩 묶는다. 상세에서 날짜를 고르면 그날의 시간별 값(10분 간격을 골랐으면 10분별)과 CPU를 가장 많이 쓴 프로그램이 나온다.
-- 특이점은 나빠진 항목 바로 아래에 목록으로 보인다. 이름 자리에 항목과 값, 그 아래에 평소 값과 가장 바빴던 프로그램, 오른쪽에 시각과 길이를 적는다. 누르면 상세에 앞뒤 15분의 그래프가 항목마다 하나씩 나오고 문제가 된 항목만 `--danger`로 그린다. 바빴던 프로그램을 원인이라고 적지 않는다.
-- 그래프를 가리키면 그날의 값이 칸 아래에 나온다. 칸을 누르면 상세에 큰 그래프와 최근 값의 표, 그 무렵 바뀐 것이 나온다. 값이 조금 흔들리는 것이 크게 보이지 않도록 세로 범위는 값의 10%보다 좁히지 않는다.
-- 앱, 자동 실행, 열린 포트는 실제 아이콘을 24px로 보인다. 아이콘을 읽지 못한 항목은 분류 아이콘으로 대신한다. 전체 화면의 요약과 검색 결과에서는 다른 분류의 항목에도 분류 아이콘을 넣어 이름의 왼쪽 끝을 맞춘다.
-- 플러그인은 화살표를 눌러 펼친다. 그 안에 든 스킬과 MCP 서버가 바로 아래에 들여쓰기로 나온다.
-- 스킬 화면에서 스킬이 둘 이상인 플러그인 묶음은 접어 둔다. 검색하는 동안에는 결과가 가려지지 않게 펼친다.
+- The All screen shows a summary instead of a list. Below the size chart are five items each for what changed in the last 7 days and the folders that can be rebuilt. If there is no earlier list to compare with or nothing changed, recently changed items take that place. Every item is listed in its own category, and searching on this screen lists the results from all categories.
+- A row has only a name, a one-line description, a version or source, and a date. Long descriptions and paths go in the details.
+- Do not draw lines between rows. Separate them with space and give a background only to the selected row.
+- Sorting by name groups the items. Search results on the All screen are grouped by category, and everything except projects and plugins by source. Projects are not grouped, because each has its own remote address.
+- Sorting by date or size does not group. Items without a date or size go last.
+- The skills screen shows the use count in place of the version, the dev environment screen shows the size in place of the date, and the apps screen shows when an app was last opened, such as `3 days ago`. These are the values people look at first when deciding what to remove.
+- The usage screen is always sorted by cost, highest first, so its sort buttons are hidden. Token prices differ by model, so the values and bars show cost, in the place of the date. The day of last use is in the details. The tab shows the 7-day cost instead of the number of rows. Tokens are shortened to large units below the name, and the details show them by type. Estimates are marked `estimate` to tell them from actual values.
+- A category with numbers to compare has one chart above the list: size for All, Apps, CLI packages, Dev environment, Plugins and Projects, use count for Skills, the number turned on for Startup, and cost by day for Usage. Do not draw it when there are fewer than two values to compare or during a search. MCP servers, ports and environment variables have no numbers to compare, so they have no chart.
+- Size is shown as tiles whose area is proportional to the size, not as bars. A few large items take up most of the space, and bars would make the rest invisible. Divide the chart only into vertical columns and stack within each column, so that the lines do not look misaligned. Fill tiles with `--hover` alone and write only the name and size. Leave icons out so that their colors do not draw attention before the sizes do. Items too small for their name are combined into one `more` tile, always at the bottom right. That tile takes up real space too, so it has the same fill, with its name in `--muted`. Groups smaller than 3% are listed below the chart by name and size only. Clicking a tile opens the details.
+- Show a share of the whole with tiles, a ranking or count with bars, and change over time with a line. Bars for skill use and startup use the same `--hover` as tiles, are 32px high, carry the name on top and have the value at the right end. Rows that show a size or cost have a short bar, 4px high, just left of the number for comparison. A long bar below the name would look like an underline or a divider. Do not draw a bar when there is only one item to compare.
+- The performance screen uses tiles instead of a list. Put values that got worse first. Each tile has the value, one line and the usual value. Units differ, so do not put several values in one chart. Draw lines in `--muted`, and only values that got worse in `--danger`, always together with text that says so.
+- Performance charts use 10-minute steps for 24 hours, hourly steps for 7 days and daily steps from 30 days. One year and the full history are combined into steps of at least 7 days so that the trend is visible. Picking a day in the details shows its hourly values (every 10 minutes if that detail level was chosen) and the programs that used the most CPU.
+- Unusual moments are listed right below the values that got worse. The name holds the metric and its value, the line below holds the usual value and the busiest program, and the right side holds the time and length. The details show one chart per metric for the 15 minutes before and after, and only the metric with the problem is drawn in `--danger`. Do not call the busy program the cause.
+- Pointing at a chart shows the value of that day below it. Clicking a tile opens a large chart, a table of recent values and what changed around that time. The vertical range is never narrower than 10% of the value, so that small variation does not look large.
+- Apps, startup entries and open ports show their real icon at 24px. If it cannot be read, the category icon takes its place. In the summary and the search results of the All screen, items of other categories also get their category icon, so that the names line up on the left.
+- The arrow on a plugin expands it. The skills and MCP servers it contains appear indented right below.
+- On the skills screen, plugin groups with two or more skills start collapsed. They are expanded during a search so that no result is hidden.
 
-## 끄기와 제거
+## Turning off and removing
 
-- 끄기와 제거 버튼은 상세, AI의 제안, `여러 개 정리` 창에만 둔다. 목록의 행에는 두지 않아 잘못 누르는 일을 줄인다.
-- `여러 개 정리` 창에는 아무것도 미리 표시하지 않는다. 항목마다 옮길 경로나 실행할 명령을 적고, 버튼에는 고른 개수와 용량을 적는다. 앱의 제거 프로그램은 저마다 창을 띄우므로 넣지 않는다.
-- 정리한 것은 `정리 기록` 창에 남긴다. 되돌릴 수 있을 때만 버튼을 보인다. 제거 프로그램을 연 것과 앱이 실제로 사라진 것을 구분해 적는다. 남은 폴더는 틀릴 수 있어 열기 버튼만 둔다.
-- 버튼을 누르면 확인 창을 띄운다. 사라지는 기능, 남는 것, 실제로 실행할 명령이나 옮길 경로를 보이고 처음 포커스는 취소에 둔다.
-- 폴더는 휴지통으로 옮긴다. 휴지통에 넣을 수 없으면 지우지 않고 오류를 보인다. 링크로 연결된 스킬은 링크만 지운다.
-- 앱은 직접 지우지 않고 그 앱의 제거 프로그램을 연다. 쓸 수 있는 제거 프로그램이 없거나 Store 앱이면 Windows 설정을 연다. 앱이 목록에서 사라질 때까지 창으로 돌아올 때마다 다시 읽는다.
-- 전체 화면의 `확인할 것`에는 눌러서 손볼 수 있는 것만 넣고, 없으면 묶음을 보이지 않는다. 늘 떠 있을 항목(열린 포트, 꺼진 성능 수집)은 넣지 않는다.
-- AI의 답은 대화가 아니라 요약 한 문단과 제안 목록으로 보인다. 제안에는 항목에 원래 있던 버튼만 붙이고 같은 확인 창을 거친다. 보내는 회사, 보내는 것, 쓴 토큰을 숨기지 않는다.
-- 자동 실행은 지우지 않고 끄기만 한다. 꺼진 항목도 목록에 남기고 이름 옆에 `꺼짐`을 표시한다. 실행 파일이 없는 등록은 `파일이 없는 등록`으로 묶어 맨 위에 두고, 묶지 않는 보기에서는 이름 옆에 `파일 없음`을 표시한다.
-- 관리자 권한이 필요한 항목에는 버튼을 두지 않고 바꿀 수 있는 곳을 적는다.
-- 되살릴 수 없는 WSL 배포판과 프로젝트에는 버튼을 두지 않는다. 지울 수 없는 항목은 그 까닭을 적는다.
-- 사용 횟수가 0이면 `사용 기록 없음`이라고 적는다. 기록에 남지 않는 실행이 있어 쓰지 않았다고 단정할 수 없다. 앱을 연 기록이 없으면 목록에서는 비워 두고 상세에 `기록 없음`과 그 까닭을 적는다.
-- 화면은 동작의 번호만 Rust에 보낸다. 경로와 명령은 목록을 읽을 때 Rust가 정하며 번호는 한 번만 쓸 수 있다.
+- Turn off and remove buttons appear only in the details, the AI suggestions and the `Clean up several` dialog. Do not put them in list rows, where they are easy to press by mistake.
+- Nothing is ticked in advance in `Clean up several`. Each item shows the path to be moved or the command to be run, and the button shows the number and size of the ticked items. App uninstallers are left out, because each opens its own window.
+- What was cleaned up is kept in `Cleanup history`. A button to undo appears only when undoing is possible. Opening an uninstaller and the app actually being gone are recorded as different things. Folders left behind may be a wrong match, so they only get a button to open them.
+- Pressing a button opens a confirmation. It shows what will stop working, what stays, and the actual command or path. Focus starts on Cancel.
+- Folders go to the Recycle Bin. If that is not possible, nothing is deleted and an error is shown. For a linked skill, only the link is deleted.
+- Knoll does not delete apps itself; it opens the app's own uninstaller. Without a usable uninstaller, or for a Store app, it opens Windows Settings. The list is read again each time the window regains focus until the app is gone.
+- `Worth a look` on the All screen holds only things that can be acted on with a click, and is hidden when empty. Leave out anything that would always be there, such as open ports or performance collection being off.
+- The AI's answer is a one-paragraph summary and a list of suggestions, not a chat. A suggestion gets only a button the item already has and goes through the same confirmation. Do not hide which company receives the data, what is sent, or the tokens used.
+- Startup entries are only turned off, never deleted. Entries that are off stay in the list with a label next to the name. Entries whose program file is missing are grouped at the top; in views without groups, they have a label next to the name.
+- Items that need administrator rights have no button. The details say where to change them.
+- WSL distributions and projects cannot be brought back, so they have no buttons. Items that cannot be removed say why.
+- A use count of 0 is written as `No recorded use`. Some uses leave no record, so do not claim that something was never used. An app without a record of being opened is left blank in the list; the details say there is no record and why.
+- The page sends only the number of an action to Rust. Rust decides the paths and commands when it reads the list, and each number works once.
 
-## 확인 창
+## Confirmation dialogs
 
-- 제목, 한 문장, 표, 접은 표, 고르기, 버튼을 차례로 둔다. 접은 표는 보충하는 표 바로 아래에 둔다. 나란히 견줄 사실이 둘 이상이면 문장으로 늘어놓지 않고 상세와 같은 이름과 값의 표로 보인다.
-- 하려던 일은 `--ink`로 채운 버튼 하나로 보이고 취소는 테두리만 둔다. 되돌리기 어려운 일은 `--danger`로 채운다.
-- 접은 표는 목록과 같은 화살표로 펼친다. 이름에는 `자세히` 대신 안에 든 것을 적는다(`저장 위치와 용량`). 안에도 문단 대신 표를 두고 위의 표에 있는 내용을 되풀이하지 않는다. 고르는 데 필요한 말은 접지 않고 고르는 줄 아래에 둔다. 브라우저 기본 삼각형은 쓰지 않는다.
-- 성능 화면의 스위치는 켜기 전에 무엇을 기록하는지, 용량, 자동 실행을 표로 알리고 추가하는 파일과 등록은 접은 표에 모두 적는다. 끄면 그것을 되돌린다.
+- Use this order: title, one sentence, table, collapsed table, choices, buttons. A collapsed table goes right below the table it adds to. When there are two or more facts to compare, use the same name and value table as the details instead of sentences.
+- The intended action is one button filled with `--ink`. Cancel has only a border. Actions that are hard to undo are filled with `--danger`.
+- A collapsed table opens with the same arrow as the list. Name it after what it contains (`Location and size`), not `More`. Inside, use a table instead of paragraphs, and do not repeat what the table above says. Do not collapse text needed to make a choice; put it below the choices. Do not use the browser's default triangle.
+- Before a switch on the performance screen is turned on, a table shows what is recorded, how much space it takes and that it starts at sign-in. A collapsed table lists every file and entry it adds. Turning it off undoes them.
 
-## 문구와 접근성
+## Text and accessibility
 
-- 화면에는 지금 버튼을 누를지, 항목을 치울지 정하는 데 필요한 것만 적는다. 한 문장으로 끝내고 사실이 여럿이면 표로 보인다. 모르고 누르면 놀랄 것(용량, 자동 실행, 관리자 권한, 사라지는 것)은 줄이지 않는다. 방법, 예외, 파일 경로는 접은 표나 README로 보낸다.
-- 상태는 무엇을 하고 있는지 적는다(`목록을 읽고 있습니다.`). 빈 화면은 가운데에 아이콘, 제목, 한 문장을 두고, 할 수 있는 일이 있으면 채운 버튼을 하나 둔다. 검색 결과가 없는 경우와 찾은 항목이 없는 경우를 구분한다.
-- 아이콘만 있는 버튼에는 `aria-label`과 `title`을 함께 넣는다.
-- 모든 동작을 키보드로 할 수 있게 한다. 포커스는 2px 테두리로 보이고, 검색 줄은 아래 선이 진해지는 것으로 보인다.
-- 움직임은 배경과 글자색, 펼침 화살표가 바뀌는 150ms 전환뿐이며, 동작 줄이기 설정에서는 끈다.
+- Write only what helps decide whether to press the button or remove the item now. Keep it to one sentence, and use a table for several facts. Never cut what would surprise someone who did not know it: space used, starting at sign-in, administrator rights, what will be lost. Methods, exceptions and file paths go in a collapsed table or the README.
+- Status text says what is happening (`Reading the list.`). An empty screen has an icon, a title and one sentence in the center, plus one filled button if there is something to do. Tell apart a search without results and a category without items.
+- Every text on screen is written in Korean and English.
+- Buttons with only an icon have both `aria-label` and `title`.
+- Everything can be done with the keyboard. Focus is a 2px outline; in the search field, the line below gets darker.
+- The only motion is the 150ms change of backgrounds, text colors and the expand arrow. It is turned off when Windows is set to reduce motion.
 
-## 앱 아이콘
+## App icon
 
-이름 Knoll은 물건을 꺼내 나란히 늘어놓고 한눈에 본다는 뜻의 영어 knolling에서 왔다. knoll에는 작은 언덕이라는 뜻도 있어, 아이콘은 뒤가 비치는 흰 유리 언덕 하나로 그린다. 다른 조각은 더하지 않는다. 화면은 무채색이지만 아이콘에는 주황에서 붉은색으로 이어지는 바탕을 써서 밝은 작업 표시줄과 어두운 작업 표시줄에서 모두 눈에 띄게 한다.
+The name Knoll comes from knolling, laying things out side by side to see them at a glance. A knoll is also a small hill, so the icon is a single hill of white, see-through glass. Do not add other shapes. The interface has no color, but the icon has a background from orange to red so that it stands out on both light and dark taskbars.
 
-원본은 `assets/icon.svg`이다. 32px 이하에서는 유리 효과가 뭉개지므로 테두리와 그림자를 뺀 `assets/icon-small.svg`를 쓴다. 실행 파일에는 두 원본으로 만든 16, 20, 24, 32, 40, 48, 64, 256px를 담은 `assets/icon.ico`를 넣는다.
+The source is `assets/icon.svg`. At 32px and below the glass effect blurs, so `assets/icon-small.svg`, without the border and shadow, is used. The executable contains `assets/icon.ico`, made from both sources at 16, 20, 24, 32, 40, 48, 64 and 256px.

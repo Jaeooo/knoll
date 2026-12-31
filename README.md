@@ -123,7 +123,7 @@ cargo test
 cargo build --release
 ```
 
-The result is `target/release/knoll.exe`. To make the installer `target/Knoll-Setup.exe`, run `makensis windows/knoll.nsi` with [NSIS](https://nsis.sourceforge.io) 3 after that. The window uses tao and the interface uses wry (WebView2 on Windows). The interface code is `src/page.html`, and its design rules are in [DESIGN.md](DESIGN.md) (Korean). Every text on screen is written in Korean and English side by side: `tr` and `trf!` in Rust, `L` and `data-en` in the page. The Pretendard font in `assets/` is built into the executable. 
+The result is `target/release/knoll.exe`. To make the installer `target/Knoll-Setup.exe`, run `makensis windows/knoll.nsi` with [NSIS](https://nsis.sourceforge.io) 3 after that. The window uses tao and the interface uses wry (WebView2 on Windows). The interface code is `src/page.html`, and its design rules are in [DESIGN.md](DESIGN.md). Every text on screen is written in Korean and English side by side: `tr` and `trf!` in Rust, `L` and `data-en` in the page. The Pretendard font in `assets/` is built into the executable. 
 
 ### macOS
 
