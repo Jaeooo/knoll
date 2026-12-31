@@ -71,8 +71,9 @@ fn compute(threads: usize, length: Duration, window: Duration, stop: &(dyn Fn() 
                 }
             });
         }
-        let start = Instant::now();
+        // 카운터를 여는 데 오래 걸리는 PC가 있어 그 시간은 재는 구간에 넣지 않는다.
         let mut clock = Counters::new();
+        let start = Instant::now();
         let mut window_speed = |until: Duration| {
             let (from, before) = (Instant::now(), done.load(Ordering::Relaxed));
             clock.as_mut().map(Counters::read);
