@@ -6,6 +6,10 @@ Knoll is a Windows app that shows what is on your PC, what changed, and when it 
 
 ## Use
 
+[Download Knoll-Setup.exe](https://github.com/Jaeooo/knoll/releases/latest/download/Knoll-Setup.exe)
+
+Knoll is not signed yet, so Windows may show "Windows protected your PC" the first time you run it. If you got the file from the [release page](https://github.com/Jaeooo/knoll/releases/latest), click `More info`, then `Run anyway`. To check the file against the SHA-256 on that page, run `Get-FileHash Knoll-Setup.exe` in PowerShell. Smart App Control in Windows 11, if it is on, may block Knoll.
+
 Run `Knoll-Setup.exe` to install Knoll for your account and open it from the Start menu, or double-click `knoll.exe` to use it without installing. The window opens and reads the list. To read it again, press the refresh button at the bottom left or F5. Click an item to see its full description and location on the right. Ctrl+F searches, the up and down arrows move between items, and Esc closes the details.
 
 Projects are searched up to 5 levels deep in your user folder. To search other drives or folders too, pass them as arguments.

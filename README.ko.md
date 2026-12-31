@@ -6,6 +6,10 @@
 
 ## 사용
 
+[Knoll-Setup.exe 내려받기](https://github.com/Jaeooo/knoll/releases/latest/download/Knoll-Setup.exe)
+
+아직 서명이 없어 처음 실행할 때 "Windows의 PC 보호" 창이 나올 수 있다. [릴리스 페이지](https://github.com/Jaeooo/knoll/releases/latest)에서 받은 파일이 맞으면 `추가 정보`를 누르고 `실행`을 누른다. 릴리스 페이지에 적힌 SHA-256 값은 PowerShell의 `Get-FileHash Knoll-Setup.exe`로 확인할 수 있다. Windows 11의 스마트 앱 컨트롤이 켜져 있으면 실행이 막힐 수 있다.
+
 `Knoll-Setup.exe`를 실행하면 내 계정에 설치되고 시작 메뉴에서 열 수 있다. 설치하지 않고 `knoll.exe`를 두 번 클릭해 써도 된다. 창이 열리면 목록을 읽는다. 새로 읽으려면 왼쪽 아래의 다시 읽기 버튼을 누르거나 F5를 누른다. 항목을 누르면 오른쪽에 전체 설명과 위치가 나온다. Ctrl+F로 검색하고 위아래 화살표로 항목을 옮겨 다니며 Esc로 상세를 닫는다.
 
 프로젝트는 사용자 폴더에서 5단계까지 찾는다. 다른 드라이브나 폴더도 찾으려면 인수로 넘긴다.
